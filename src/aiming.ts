@@ -1,3 +1,5 @@
+import { rebound, type personality } from "./feel";
+import { insideTriangle } from "./play-area";
 import { MathUtils, Ray, Vector3 } from "three";
 import { roomGravity, throwOrigin } from "./room-feel";
 
@@ -94,6 +96,7 @@ export class ThrowPreview {
   trace(
     target: AimTarget,
     pile: { position: { x: number; y: number; z: number } }[] = [],
+    profile?: ReturnType<typeof personality>,
   ) {
     const shot = solveThrow(target);
     const position = shot.origin.clone();
@@ -110,7 +113,9 @@ export class ThrowPreview {
       let bounced = false;
       if (position.y < ballRadius && velocity.y < 0) {
         position.y = ballRadius;
-        velocity.y *= -0.56;
+        velocity.y *= profile
+          ? -rebound(velocity.y, profile) * (insideTriangle(position) ? 0.9 : 1)
+          : -0.56;
         velocity.x *= 0.86;
         velocity.z *= 0.86;
         bounced = true;
@@ -118,7 +123,7 @@ export class ThrowPreview {
       for (const axis of ["x", "z"] as const) {
         if (position[axis] < -3.04 + ballRadius && velocity[axis] < 0) {
           position[axis] = -3.04 + ballRadius;
-          velocity[axis] *= -0.56;
+          velocity[axis] *= profile ? -rebound(velocity[axis], profile) : -0.56;
           bounced = true;
         }
       }

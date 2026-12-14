@@ -3,6 +3,7 @@ import { chromium } from "@playwright/test";
 
 // A repeatable short churn check, not a claim about unlimited sessions or all GPU memory.
 const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL,
   args: ["--no-sandbox", "--enable-gpu"],
 });
 try {
@@ -11,7 +12,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
-  await page.goto("http://localhost:5173");
+  await page.goto("http://127.0.0.1:5173");
   await page.waitForFunction(() => window.__terebore?.elapsed > 0.4);
   async function snapshot() {
     await cdp.send("HeapProfiler.collectGarbage");
@@ -26,6 +27,21 @@ try {
       resources: { textures, geometries, programs, bodies, shadowCapacity },
     };
   }
+  async function visitRooms() {
+    const select = page.locator("#room");
+    const names = await select
+      .locator("option")
+      .evaluateAll((options) => options.map((option) => option.value));
+    for (const name of [...names, "nook"]) {
+      await select.selectOption(name);
+      await page.waitForFunction(
+        (room) => document.body.dataset.room === room,
+        name,
+      );
+      await page.waitForTimeout(150);
+    }
+  }
+  await visitRooms();
   let baseline;
   for (let cycle = 0; cycle < 24; cycle++) {
     await page.mouse.click(450, 440);
@@ -42,6 +58,7 @@ try {
     );
     if (cycle === 3) baseline = await snapshot();
   }
+  await visitRooms();
   const final = await snapshot();
   assert.deepEqual(
     final.resources,

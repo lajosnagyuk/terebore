@@ -74,7 +74,7 @@ try {
     };
   }
   const idle = await measure();
-  assert.ok(idle.width * idle.height <= 1_600_000);
+  assert.ok(idle.width * idle.height <= 2_400_000);
   await page.mouse.move(1129, 1050);
   await page.mouse.down();
   await page.mouse.move(1150, 750, { steps: 3 });

@@ -6,10 +6,6 @@ export const test = base.extend({
     const measure = testInfo.project.name === "development";
     if (measure)
       await page.coverage.startJSCoverage({ resetOnNavigation: false });
-    // Optional remote typography must not make gameplay checks depend on the network.
-    await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
-      route.fulfill({ status: 200, contentType: "text/css", body: "" }),
-    );
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (m) => {

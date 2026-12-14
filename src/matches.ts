@@ -1,5 +1,6 @@
 import { lightColor, clayColor } from "./palette";
 
+export const contactTolerance = 0.035;
 export interface MatchBall {
   id: number;
   color: number;
@@ -21,7 +22,10 @@ export function findMatches(balls: MatchBall[], diameter: number): number[][] {
       )
         continue;
       // A tiny tolerance absorbs separation introduced by the physics solver.
-      if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= diameter + 0.035) {
+      if (
+        Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <=
+        diameter + contactTolerance
+      ) {
         neighbours[i].push(j);
         neighbours[j].push(i);
       }

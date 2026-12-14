@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AdaptiveQuality, pixelRatioCeiling } from "./quality";
 
-test("4K at 170% is limited to 1.6 million shaded pixels", () => {
+test("4K at 170% is limited to 2.4 million shaded pixels", () => {
   const ratio = pixelRatioCeiling(2259, 1271, 1.7);
-  assert.ok(2259 * 1271 * ratio * ratio <= 1_600_001);
+  assert.ok(2259 * 1271 * ratio * ratio <= 2_400_001);
   assert.ok(ratio < 1);
 });
 test("sustained slow frames reduce resolution without falling below the floor", () => {
@@ -39,7 +39,7 @@ test("resize preserves the quality fraction, and tab reset forgets old timing", 
   const fraction = q.ratio / q.ceiling;
   q.resize(390, 844, 2);
   assert.ok(Math.abs(q.ratio / q.ceiling - fraction) < 1e-10);
-  assert.ok(q.ratio <= 1.5);
+  assert.ok(q.ratio <= 2);
   q.sample(5000);
   assert.equal(q.ratio / q.ceiling, fraction);
 });
@@ -51,4 +51,9 @@ test("invalid timing samples do not poison later measurements", () => {
   for (let i = 0; i < 60; i++) quality.sample(16);
   assert.equal(quality.frameMs, 16);
   assert.equal(quality.ratio, 1);
+});
+
+test("high-density phones get two samples per axis and standard displays stay native", () => {
+  assert.equal(pixelRatioCeiling(390, 844, 3), 2);
+  assert.equal(pixelRatioCeiling(1920, 1080, 1), 1);
 });

@@ -1,6 +1,6 @@
 /** Limit actual shaded pixels, independently of display scaling. UI stays native-resolution. */
 export function pixelRatioCeiling(width: number, height: number, dpr: number) {
-  return Math.min(dpr, 1.5, Math.sqrt(1_600_000 / Math.max(1, width * height)));
+  return Math.min(dpr, 2, Math.sqrt(2_400_000 / Math.max(1, width * height)));
 }
 
 export class AdaptiveQuality {

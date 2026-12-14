@@ -1,9 +1,23 @@
+import { setting, breeze, viewShader } from "./views";
+import { leftCut, rightCut } from "./interiors";
 import * as THREE from "three";
 
+export const warmth = { value: 0 },
+  daylight = { value: 0 },
+  sunrise = { value: 1 };
 /** Room-local daylight and baked-style occlusion, evaluated in the existing surface pass. */
 export function roomMaterial(color: string, worldToRoom = new THREE.Matrix4()) {
   const material = new THREE.MeshBasicMaterial({ color, toneMapped: false });
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      uSetting: setting,
+      uBreeze: breeze,
+      uLeftCut: leftCut,
+      uRightCut: rightCut,
+    });
+    shader.uniforms.uWarmth = warmth;
+    shader.uniforms.uDusk = daylight;
+    shader.uniforms.uSunrise = sunrise;
     shader.uniforms.uWorldToRoom = { value: worldToRoom };
     shader.vertexShader =
       "uniform mat4 uWorldToRoom; varying vec3 vRoomPosition; varying vec3 vRoomNormal;\n" +
@@ -12,7 +26,7 @@ export function roomMaterial(color: string, worldToRoom = new THREE.Matrix4()) {
         "#include <begin_vertex>\nvRoomPosition=(uWorldToRoom*modelMatrix*vec4(transformed,1.0)).xyz; vRoomNormal=mat3(uWorldToRoom*modelMatrix)*normal;",
       );
     shader.fragmentShader =
-      "varying vec3 vRoomPosition; varying vec3 vRoomNormal;\n" +
+      "uniform vec4 uLeftCut,uRightCut; uniform float uSetting,uBreeze;uniform float uDusk,uSunrise,uWarmth; varying vec3 vRoomPosition; varying vec3 vRoomNormal;\n" +
       shader.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -23,14 +37,24 @@ export function roomMaterial(color: string, worldToRoom = new THREE.Matrix4()) {
    float contactOcclusion = dot(exp(-gap * 14.0), adjacent);
    float daylight = .87 + .15 * max(0.0, dot(n, normalize(vec3(-.45, 1.0, .65))));
    diffuseColor.rgb *= daylight * (1.0 - min(.34, broadOcclusion * .14 + contactOcclusion * .05));
-   float u = vRoomPosition.x * .8 + vRoomPosition.z * .6;
-   float v = vRoomPosition.z * .8 - vRoomPosition.x * .6;
-   float pool = smoothstep(-3.2,-.8,u)*(1.0-smoothstep(4.1,6.5,u))*smoothstep(-3.3,-1.5,v)*(1.0-smoothstep(2.0,4.0,v));
-   diffuseColor.rgb = mix(diffuseColor.rgb,vec3(1.0,.94,.79),pool*.07);
-   // Very quiet plaster variation, strongest near the viewer and filtered in the distance.
-   float grain = sin(dot(vRoomPosition,vec3(73.0,51.0,67.0))) * sin(dot(vRoomPosition,vec3(37.0,83.0,43.0)));
-   float grainFade = 1.0 - smoothstep(.015,.055,length(fwidth(vRoomPosition)));
-   diffuseColor.rgb *= 1.0 + grain * .006 * grainFade;
+   // A wash of window light across the plaster, cooler at the foot of the walls.
+   float wash = smoothstep(0.,7.,gap.y+.24*gap.x-.18*gap.z);
+   diffuseColor.rgb*=mix(vec3(.965,.98,1.),vec3(1.12,1.09,1.04),wash);
+   // Low, broad light on the floor, falling away towards the rail.
+   if (n.y>.99 && abs(vRoomPosition.y)<.002) {
+     float windowLight = 1.-smoothstep(.7,4.5,abs(gap.x*.46+gap.z*.88-6.8));
+     diffuseColor.rgb*=mix(vec3(.97,.95,.94),vec3(1.105,1.084,1.04),windowLight);
+   }
+   ${viewShader}
+   // Contact at the skirting and a soft shadow cast by the retaining rail.
+   if(n.y>.99 && abs(vRoomPosition.y)<.01){
+     float rail=gap.x+gap.z-5.08;
+     float foot=min(gap.x,gap.z);
+     float shade=.32*exp(-foot*4.)+.36*exp(-abs(rail)*9.);
+     shade+=.18*(1.-smoothstep(.08,.53,abs(rail-.16)));
+     diffuseColor.rgb*=1.-shade*vec3(1.,.95,.79);
+   }
+   diffuseColor.rgb*=mix(vec3(1.),vec3(1.055,.93,.81),uDusk);
   `,
       );
   };

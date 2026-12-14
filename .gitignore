@@ -10,3 +10,10 @@ test-results/
 .dev.vars.*
 
 coverage/
+
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+local.*.config.ts

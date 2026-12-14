@@ -9,11 +9,11 @@ export const palette: {
   dark: string;
   finish?: BallFinish;
 }[] = [
-  { name: "Cherry blossom", color: "#f4386d", dark: "#982747" },
-  { name: "Clear ocean", color: "#007bc2", dark: "#004a78" },
-  { name: "Wild plum", color: "#9038d3", dark: "#512c78" },
-  { name: "Sunlight", color: "#ffc815", dark: "#aa730c" },
-  { name: "Amazon green", color: "#43be30", dark: "#2a6727" },
-  { name: "Light", color: "#f6f3dd", dark: "#b8b5a5", finish: "light" },
-  { name: "Clay", color: "#82837b", dark: "#50534f", finish: "clay" },
+  { name: "Cherry blossom", color: "#ee394e", dark: "#9c2339" },
+  { name: "Clear ocean", color: "#008ce0", dark: "#134484" },
+  { name: "Wild plum", color: "#a04ac2", dark: "#602f73" },
+  { name: "Sunlight", color: "#ffb900", dark: "#a65b10" },
+  { name: "Amazon green", color: "#7ec738", dark: "#386d30" },
+  { name: "Light", color: "#fff7df", dark: "#b8aa91", finish: "light" },
+  { name: "Clay", color: "#92847d", dark: "#564841", finish: "clay" },
 ];

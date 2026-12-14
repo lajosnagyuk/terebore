@@ -523,3 +523,149 @@ test("Light completes a pair without clearing the other colour touching it", asy
     1 / 6,
   ]);
 });
+
+test("settled board throttles redraws and wakes for a throw", async ({
+  page,
+}) => {
+  await openGame(page);
+  await page.waitForFunction(
+    () =>
+      window.__terebore.balls.every((b) => b.sleep === 2) &&
+      window.__terebore.rendering.fps <= 16,
+  );
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(async () => (await state(page)).targeting.dots)
+    .toBeGreaterThan(0);
+  await page.keyboard.press("Space");
+  await expect(page.locator(".hand-label")).toHaveText("Marble in play");
+  await expect
+    .poll(async () => (await state(page)).balls.some((b) => b.sleep === 0))
+    .toBe(true);
+});
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+  [667, 375],
+]) {
+  test(`next marble and controls stay separate at ${width}×${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openGame(page);
+    const pocket = await page.locator(".pocket").boundingBox();
+    const hint = await page.locator(".instructions").boundingBox();
+    expect(pocket.x + pocket.width).toBeLessThanOrEqual(hint.x);
+    expect(hint.x + hint.width).toBeLessThanOrEqual(width);
+  });
+}
+
+test("switching views leaves the same playable pile and hand", async ({
+  page,
+}) => {
+  await openGame(page);
+  await page.mouse.click(450, 440);
+  const shot = await state(page);
+  expect(shot.balls).toHaveLength(9);
+  for (const room of [
+    "solarium",
+    "workshop",
+    "pavilion",
+    "starship",
+    "warship",
+    "courtyard",
+    "kitchen",
+    "nook",
+  ]) {
+    await page.selectOption("#room", room);
+    await expect(page.locator("body")).toHaveAttribute("data-room", room);
+    const current = await state(page);
+    expect(current.current).toBe(shot.current);
+    expect(current.next).toBe(shot.next);
+    expect(current.elapsed).toBeGreaterThanOrEqual(shot.elapsed);
+  }
+  await page.waitForFunction(() => window.__terebore.cadence.ready);
+  await page.mouse.click(450, 440);
+  await expect(page.locator(".hand-label")).toHaveText("Marble in play");
+});
+
+for (const [room, x, side, material] of [
+  ["nook", 300, "left wall", "pane"],
+  ["nook", 590, "right wall", "right"],
+  ["solarium", 300, "left wall", "pane"],
+  ["solarium", 590, "right wall", "right"],
+  ["workshop", 590, "right wall", "pane"],
+  ["pavilion", 300, "left wall", "pane"],
+  ["courtyard", 590, "right wall", "pane"],
+  ["kitchen", 300, "left wall", "left"],
+  ["kitchen", 590, "right wall", "pane"],
+  ["starship", 590, "right wall", "pane"],
+  ["warship", 300, "left wall", "pane"],
+]) {
+  test(`${room} bank hits the visible ${side} surface`, async ({ page }) => {
+    await openGame(page);
+    if (room !== "nook") await page.selectOption("#room", room);
+    await expect(page.locator("body")).toHaveAttribute("data-room", room);
+    await page.evaluate(async () => {
+      const { GameAudio } = await import("/src/audio.ts");
+      GameAudio.prototype.impact = (_speed, _color, surface) => {
+        window.firstContact ??= surface;
+      };
+    });
+    await page.mouse.move(x, 220);
+    expect((await state(page)).targeting.surface).toBe(side);
+    await page.mouse.click(x, 220);
+    await expect
+      .poll(() => page.evaluate(() => window.firstContact))
+      .toBe(material);
+    await expect
+      .poll(async () => (await state(page)).balls.some((b) => b.banked))
+      .toBe(true);
+  });
+}
+
+test("switch feel on the same pile, keeping the hand and score", async ({
+  page,
+}) => {
+  await matchingPile(page, "none", [6, 5, 3]);
+  await openGame(page);
+  await page.locator("#help").click();
+  const before = await state(page);
+  expect(before.balls.map((b) => b.mass)).toEqual([1.38, 0.82, 1]);
+  await page.locator("#lively").uncheck();
+  const classic = await state(page);
+  expect(classic.balls.map((b) => b.mass)).toEqual([1, 1, 1]);
+  expect(classic.balls.map((b) => b.position)).toEqual(
+    before.balls.map((b) => b.position),
+  );
+  expect(classic.score).toBe(before.score);
+  expect(classic.current).toBe(before.current);
+  expect(classic.next).toBe(before.next);
+  await page.locator("#lively").check();
+  expect((await state(page)).balls.map((b) => b.mass)).toEqual([1.38, 0.82, 1]);
+});
+test("classic link keeps the old feel through reset", async ({ page }) => {
+  await page.goto("/?room=kitchen&feel=classic");
+  await page.waitForFunction(() => window.__terebore?.elapsed > 0.4);
+  expect((await state(page)).lively).toBe(false);
+  await page.mouse.click(300, 220);
+  await expect
+    .poll(async () => (await state(page)).balls.some((b) => b.banked))
+    .toBe(true);
+  await reset(page);
+  expect((await state(page)).lively).toBe(false);
+});
+test("a clean sweep lights the empty table without blocking a throw", async ({
+  page,
+}) => {
+  await matchingPile(page, "none");
+  await openGame(page);
+  await page.waitForFunction(() => window.__terebore.balls.length === 0);
+  const clear = await state(page);
+  expect(clear.score).toBe(55);
+  expect(clear.rendering.sunrise).toBeLessThan(1);
+  expect(clear.cadence.ready).toBe(true);
+  await page.mouse.click(450, 440);
+  await expect.poll(async () => (await state(page)).balls.length).toBe(1);
+});

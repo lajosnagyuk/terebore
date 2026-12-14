@@ -7,36 +7,29 @@
 <div class="ui">
   <header>
     <div class="brand">
-      <span class="brand-mark"><i></i><i></i><i></i></span
-      ><span class="wordmark"
+      <span class="wordmark"
         >terebore<span
           class="chance-lights"
           role="img"
           aria-label="Colour chances at rest"
-          ><i></i><i></i><i></i><i></i><i></i><b></b></span></span
-      ><span class="edition">A QUIET LITTLE GAME</span>
+          ><i></i><i></i><i></i><i></i><i></i><b></b></span
+      ></span>
     </div>
     <div class="scoreboard">
       <div>
-        <div class="eyebrow">Your score</div>
+        <div class="eyebrow">Score</div>
         <div class="score" id="score">0</div>
       </div>
       <div class="best">
-        <div class="eyebrow">Personal best</div>
+        <div class="eyebrow">Best</div>
         <div class="score" id="best">0</div>
       </div>
     </div>
   </header>
-  <section class="intro">
-    <div class="eyebrow">
-      <span class="live-dot"></span> No rush. Just a little rhythm.
-    </div>
-    <h1>A little corner<br />of calm.</h1>
-    <p>
-      One gentle throw. A happy little bounce.<br />Bring three of a colour
-      together.
-    </p>
-  </section>
+  <div class="room-picker">
+    <select id="room" aria-label="Choose a room"></select>
+  </div>
+
   <nav class="toolbar" aria-label="Game controls">
     <button
       class="icon-btn"
@@ -77,80 +70,74 @@
     aria-atomic="false"
     aria-relevant="additions text"
   ></div>
-  <div class="hand-label">IN YOUR HAND</div>
+  <div class="hand-label" role="status">Ready to throw</div>
   <div class="instructions">
-    <div class="gesture">
-      <svg viewBox="0 0 22 32">
-        <path d="M11 29V3m-6 6 6-6 6 6" />
-        <circle cx="11" cy="26" r="4" fill="#ecece2" />
-      </svg>
-    </div>
     <strong id="hint">Point to aim · click to throw</strong>
-    <p>Choose a bounce. Let it go.</p>
+    <p>Match three of one colour.</p>
   </div>
   <div class="bottom">
     <div class="pocket">
       <div class="pocket-ball"></div>
       <div>
-        <div class="eyebrow">In your pocket</div>
+        <div class="eyebrow">Next</div>
         <div class="pocket-text" id="next-name">Cherry blossom</div>
       </div>
     </div>
-    <div class="footer-note">
-      <span>✧</span> Nothing to win. A little peace to find.
-    </div>
   </div>
 </div>
-<dialog id="help-dialog">
-  <h2>Find your little rhythm.</h2>
+<dialog id="help-dialog" aria-labelledby="help-title">
+  <h2 id="help-title">How to play</h2>
   <p>
-    Point at the floor or either wall to choose your first bounce. The dots
-    follow your aim. Click to throw. On touch, drag to move the aim point above
-    your finger, then release to throw.
-  </p>
-  <div class="match-dots"><i></i><i></i><i></i></div>
-  <p>
-    When three or more marbles of the same colour touch, they turn into a soft
-    puff. Each marble brings 10 points. Larger groups bring a little bonus.
+    Bring three or more marbles of one colour together to clear them. Take your
+    time. There’s no clock.
   </p>
   <p>
-    Try bouncing before the wooden retaining rail, landing inside it, or banking
-    off a wall. The dots suggest up to four room bounces, fading as the path
-    becomes less certain. At the rail or pile, the guide leaves the outcome to
-    your throw.
+    Aim at the table or a wall. The dots show the first few bounces. Click to
+    throw, or drag and release on a touchscreen. Wait for the next marble to
+    grow to full size.
   </p>
-  <p>
-    Let each throw land before the next. A wall-assisted match earns 15 extra
-    points; a chain reaction earns a little more. Matching marbles brighten
-    together, then clear. Clearing the inside triangle earns 25 extra points,
-    even if balls remain outside the rail.
+  <details>
+    <summary>Scoring</summary>
+    <p>
+      Each marble earns 10 points. Larger groups and chain reactions earn
+      bonuses. Bank a match off a wall for 15 extra points. Empty the triangle
+      for 25, even if marbles remain outside the rail.
+    </p>
+  </details>
+  <details>
+    <summary>Special marbles</summary>
+    <p>
+      <strong>Light</strong> can complete several groups at once. It needs two
+      neighbours of the same colour for each group.
+    </p>
+    <p>
+      <strong>Clay</strong> stays put until Light touches it and ignites the
+      connected Clay.
+    </p>
+    <p>
+      <strong>Perfect</strong> marbles glow inside and match their usual colour.
+      Each adds half the match score.
+    </p>
+    <p>
+      Each match raises the chance of Light and of a Perfect in the matched
+      colour. Watch the white and coloured lines under the logo brighten. Each
+      chance resets when that marble appears in Next.
+    </p>
+  </details>
+  <label class="feel-toggle"
+    ><input type="checkbox" id="lively" aria-describedby="feel-note" checked />
+    Lively marbles</label
+  >
+  <p id="feel-note">
+    Try springier bounces, a gentle pull between close colours and a little push
+    when matches clear. Switch off for the classic feel.
   </p>
-  <p>
-    Two rare colours add a little surprise: Light softly glows and completes a
-    colour’s group of three. It can complete several colour groups at once, but
-    cannot combine different colours to reach three. Light ignites all connected
-    Clay balls, but Clay alone never clears. Clay stays rare. Each match
-    increases the chance of your next Light, until one arrives in your pocket
-    and the chance resets.
-  </p>
-  <p>
-    Perfect colours have a soft inner glow and match their ordinary colour. Each
-    Perfect adds another half to the match score. Matching a colour makes its
-    Perfect more likely; receiving that Perfect resets its chance. The colours
-    beneath the logo glow as their chances grow, with a soft white underline for
-    Light. A quiet underline means the chance is back at its base.
-  </p>
-  <p>No timer. No game over. Take your time.</p>
-  <p class="key">
-    Keyboard: Arrow keys to move your aim · Space to throw · Esc to close
-  </p>
-  <button id="close-help">Lovely. Let’s play.</button>
+  <p class="key">Arrow keys to aim · Space to throw · Esc to close</p>
+  <button id="close-help">Play</button>
 </dialog>
-<dialog id="reset-dialog">
-  <h2>A fresh little start?</h2>
-  <p>Your score and marbles will reset. Your personal best stays with you.</p>
+<dialog id="reset-dialog" aria-labelledby="reset-title">
+  <h2 id="reset-title">Clear the table?</h2>
+  <p>Score and marbles will reset. Your personal best stays with you.</p>
   <button id="confirm-reset">Start fresh</button>
-  <button id="cancel-reset" style="background: transparent; color: #68765e">
-    Keep playing
-  </button>
+  <button id="cancel-reset">Keep playing</button>
 </dialog>

@@ -11,7 +11,7 @@ npm run format:check
 
 `npm run check` runs instrumented unit tests, a production build, and Playwright against isolated development and production servers on ports 5174 and 4174. GitHub Actions runs the same checks with software-rendered Chromium and validates the Wrangler deployment bundle without publishing. Failed browser runs retain traces and screenshots in `test-results/` and an HTML report in `playwright-report/`.
 
-Browser coverage is collected with Chromium's V8 profiler and converted through Vite's source maps to Istanbul HTML and LCOV reports in `coverage/browser/`. CI retains the reports. Minimum browser gates are 90% lines, 85% branches, and 90% functions; missing runtime modules fail the check. This measures TypeScript execution, not GLSL branch coverage or visual quality. Tests that replace the initial pile exclude their altered entry module from coverage because its original source map no longer matches; normal scenarios cover the actual entry module. Optional Google Fonts requests are stubbed in browser tests so network availability does not affect correctness checks.
+Browser coverage is collected with Chromium's V8 profiler and converted through Vite's source maps to Istanbul HTML and LCOV reports in `coverage/browser/`. CI retains the reports. Minimum browser gates are 90% lines, 85% branches, and 90% functions; missing runtime modules fail the check. This measures TypeScript execution, not GLSL branch coverage or visual quality. Tests that replace the initial pile exclude their altered entry module from coverage because its original source map no longer matches; normal scenarios cover the actual entry module. The production test checks that the default room loads only its own landscape and makes no third-party HTTP requests.
 
 Unit coverage has minimum gates of 95% lines, 95% branches, and 90% functions. It measures the modules imported by the unit suite, **not the whole application**: aiming, matching and its lifecycle, cadence/scoring, input coordinates, persistence, adaptive resolution, room physics, and pooled mist. Browser tests cover integration through real controls: mouse, keyboard, touch, interruption, dialogs, reset, storage failures, committed matches, reduced motion, and production assets. A seeded connectivity oracle also checks matching across 100 generated piles and reversed input order. Deterministic match fixtures replace the starting pile only in test-browser responses; production has no mutation hooks.
 
@@ -30,7 +30,7 @@ node scripts/check-resources.mjs
 
 The browser check covers desktop and touch input, aiming, throw cadence, matching, score tokens, reset, and browser errors. The bank check verifies wall-assisted throws. The translucency check verifies that a rear ball's colour remains visible through a front shell. Screenshots are written to `/tmp/terebore-*.png`.
 
-The resource check exercises 24 throw/reset cycles and compares post-GC JavaScript heap and rendering/physics resource counts against a warmed baseline. It is a short churn regression, not a long-session guarantee.
+The resource check visits all eight rooms before and after 24 throw/reset cycles and compares post-GC JavaScript heap and rendering/physics resource counts against a warmed baseline. Use `CHROME_CHANNEL=chrome node scripts/check-resources.mjs` to test with installed Chrome. This short check cannot rule out slow leaks.
 
 The lighting benchmark uses GPU timer queries, when supported, to measure median and p95 render time after warm-up. Its fixed viewport and reported canvas resolution allow before/after comparisons without relying on a vsync-limited FPS counter.
 
@@ -65,7 +65,7 @@ Open `/?stats` to display frame rate and canvas resolution. Development builds e
 
 ## Rendering and physics
 
-The canvas starts with a 1.6-million-pixel ceiling and adapts to sustained frame timing. HTML remains at native display resolution. Ball geometry and procedural textures are shared; shadows, guide dots, and mist use instanced draws. There are no runtime shadow maps or full-screen postprocessing passes.
+The canvas starts with a 2.4-million-pixel ceiling and adapts to sustained frame timing. HTML remains at native display resolution. Ball geometry and procedural textures are shared; shadows, guide dots, and mist use instanced draws. Kitchen and Nook bake shadows on first visit. Only the current interior stays attached to the scene. After the pile sleeps and any pending matches resolve, physics and match scans stop until play resumes.
 
 Ball shells use thickness-dependent transparency, soft pigment variation, and baked studio reflections. Background colours show through without refraction or blur. Transparent draw ordering and the separate held-ball layer must be preserved when changing rendering.
 
@@ -81,7 +81,7 @@ Sleeping shadow transforms and unchanged interface text are cached. Match mist u
 
 ## Assets and storage
 
-Artwork, textures, and audio are procedural. Google Fonts are optional and have system-font fallbacks. Audio starts only when enabled. The only persistent game value is the personal best, stored locally in the browser; storage failures do not prevent play.
+Rooms use procedural geometry and two local WebP landscapes loaded on demand. Fonts are system fonts and audio is synthesized locally. Audio starts only when enabled. The only persistent game value is the personal best, stored locally in the browser; storage failures do not prevent play.
 
 See [Reliability review](review.md) for the addressed findings and remaining verification limits.
 

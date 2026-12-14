@@ -10,11 +10,12 @@ interface ShadowBall {
 /** One cached draw for layered contact shadows and nearby reflected colour. */
 export class ContactShadows {
   mesh: THREE.InstancedMesh;
+  private fromRight = false;
   private opacity!: THREE.InstancedBufferAttribute;
   private readonly material: THREE.MeshBasicMaterial;
   private readonly positions = new Map<number, THREE.Vector3>();
   private readonly transform = new THREE.Object3D();
-  private readonly shadowColor = new THREE.Color("#42483f");
+  private readonly shadowColor = new THREE.Color("#292839");
   private readonly bounceColors = palette.map((p) =>
     new THREE.Color(p.color).lerp(new THREE.Color("#fff2dc"), 0.55),
   );
@@ -71,8 +72,9 @@ export class ContactShadows {
     size: number,
     opacity: number,
     color: THREE.Color,
+    aspect = 1,
   ) {
-    this.transform.scale.set(size, size, 1);
+    this.transform.scale.set(size * aspect, size, 1);
     this.transform.updateMatrix();
     this.opacity.setX(index, opacity);
     this.mesh.setMatrixAt(index, this.transform.matrix);
@@ -89,9 +91,11 @@ export class ContactShadows {
     this.material.dispose();
     this.positions.clear();
   }
-  update(balls: readonly ShadowBall[]) {
+  update(balls: readonly ShadowBall[], resonance = 0, fromRight = false) {
     let contacts = this.mesh;
-    let changed = contacts.count !== balls.length * 9;
+    let changed =
+      contacts.count !== balls.length * 9 || this.fromRight !== fromRight;
+    this.fromRight = fromRight;
     for (const b of balls) {
       const previous = this.positions.get(b.body.id);
       if (
@@ -119,28 +123,34 @@ export class ContactShadows {
       const p = b.mesh.position;
       const height = Math.max(0, p.y - this.radius);
       const bounce = this.bounceColors[b.color];
-      this.transform.rotation.set(-Math.PI / 2, 0, 0);
+      this.transform.rotation.set(-Math.PI / 2, 0, fromRight ? -1.93 : 0.36);
       // Directional penumbra grows and softens as a ball lifts off the floor.
       this.transform.position.set(
-        p.x + height * 0.45,
+        p.x + (fromRight ? -0.29 : 0.74) * p.y,
         0.018,
-        p.z - height * 0.3,
+        p.z + (fromRight ? 0.74 : -0.29) * p.y,
       );
       this.stamp(
         index++,
-        1.34 + height * 0.55,
-        0.414 / (1 + height * 1.6),
+        1.11 + height * 0.64,
+        0.56 / (1 + height * 1.6),
         this.shadowColor,
+        1.39,
       );
       this.transform.position.set(p.x, 0.019, p.z);
       this.stamp(
         index++,
         0.72 + height * 0.16,
-        0.69 / (1 + height * 14),
+        0.79 / (1 + height * 14),
         this.shadowColor,
       );
       this.transform.position.set(p.x - 0.12, 0.02, p.z + 0.08);
-      this.stamp(index++, 1.9 + height * 0.2, 0.11 / (1 + height * 5), bounce);
+      this.stamp(
+        index++,
+        1.9 + height * 0.2,
+        (0.19 + 0.075 * resonance) / (1 + height * 5),
+        bounce,
+      );
       for (let side = 0; side < 2; side++) {
         const distance = Math.max(
           0,
@@ -156,7 +166,7 @@ export class ContactShadows {
         this.stamp(
           index++,
           1.15 + distance * 0.5,
-          0.2875 * strength * strength,
+          0.34 * strength * strength,
           this.shadowColor,
         );
         this.transform.position.y = p.y;

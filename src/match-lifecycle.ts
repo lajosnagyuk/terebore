@@ -9,6 +9,9 @@ const noCommits: readonly MatchCommit[] = Object.freeze([]);
 export class MatchLifecycle {
   private pending = new Map<string, number>();
   private committed: MatchCommit[] = [];
+  get busy() {
+    return this.pending.size > 0 || this.committed.length > 0;
+  }
   get size() {
     return this.committed.length;
   }

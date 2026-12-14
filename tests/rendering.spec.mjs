@@ -109,11 +109,11 @@ test("audio voices disconnect after playing and muted audio allocates none", asy
     try {
       const audio = new GameAudio();
       audio.tone(440);
-      audio.impact(2, 0, true, 0.01);
+      audio.impact(2, 0, "glass", 0.01);
       const mutedVoices = created;
       audio.muted = false;
       audio.tone(440, 0.01, 0.03);
-      audio.impact(2, 0, true, 0.01);
+      audio.impact(2, 0, "glass", 0.01);
       await new Promise((resolve) => setTimeout(resolve, 500));
       return { mutedVoices, created, remaining: nodes.size };
     } finally {
@@ -266,4 +266,176 @@ test("independent score bursts stay bounded, rise slowly before fading, and clea
   await expect(page.locator(".score-pop")).toHaveCount(1);
   await page.setViewportSize({ width: 700, height: 600 });
   await expect(page.locator(".score-pop")).toHaveCount(0);
+});
+
+test("flight leaves a bounded stroke and a short-lived print", async ({
+  page,
+}) => {
+  await openGame(page);
+  await page.mouse.click(450, 440);
+  await page.waitForFunction(() => window.__terebore.rendering.trail > 0);
+  await page.waitForFunction(() => window.__terebore.rendering.prints > 0);
+  await page.waitForFunction(
+    () =>
+      window.__terebore.rendering.trail === 0 &&
+      window.__terebore.rendering.prints === 0,
+  );
+});
+test("reduced motion keeps the shot without decorative flight effects", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openGame(page);
+  await page.mouse.click(450, 440);
+  await expect(page.locator(".hand-label")).toHaveText("Marble in play");
+  expect(await page.evaluate(() => window.__terebore.rendering)).toMatchObject({
+    trail: 0,
+    prints: 0,
+  });
+});
+test("clearing the corner lights the mural once", async ({ page }) => {
+  await matchingPile(page, "none");
+  await openGame(page);
+  await page.waitForFunction(() => window.__terebore.rendering.sunrise < 1);
+  await page.waitForFunction(() => window.__terebore.rendering.sunrise === 1);
+  await expect(page.locator("#score")).toHaveText("55");
+});
+
+test("guide yields to a bank shot and returns when ready", async ({ page }) => {
+  await openGame(page);
+  await page.mouse.click(380, 180);
+  await page.waitForFunction(
+    () => window.__terebore.rendering.guideOpacity < 0.5,
+  );
+  await page.waitForFunction(
+    () =>
+      window.__terebore.cadence.ready &&
+      window.__terebore.rendering.guideOpacity === 1,
+  );
+});
+test("hiding the room stops the ringing voices", async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const stop = OscillatorNode.prototype.stop;
+    window.hushed = 0;
+    OscillatorNode.prototype.stop = function (when) {
+      if (when === undefined) window.hushed++;
+      return stop.call(this, when);
+    };
+  });
+  await page.locator("#sound").click();
+  const stopped = await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return window.hushed;
+  });
+  expect(stopped).toBeGreaterThan(0);
+});
+
+test("aiming alone warms the room and reset clears it", async ({ page }) => {
+  await openGame(page);
+  await page.mouse.move(380, 180);
+  await page.waitForFunction(() => window.__terebore.rendering.warmth > 0.005);
+  expect(await page.evaluate(() => window.__terebore.balls.length)).toBe(8);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => window.__terebore.rendering.warmth === 0);
+  expect(
+    await page.evaluate(() => window.__terebore.rendering.resonance),
+  ).toBeGreaterThan(0);
+  await page.locator("#reset").click();
+  await page.locator("#confirm-reset").click();
+  expect(await page.evaluate(() => window.__terebore.rendering.resonance)).toBe(
+    0,
+  );
+});
+test("bounce harmonics follow the marble colour and respect mute", async ({
+  page,
+}) => {
+  await openGame(page);
+  const counts = await page.evaluate(async () => {
+    const { GameAudio } = await import("/src/audio.ts");
+    const game = new GameAudio();
+    const pitches = [];
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      pitches.push(this.frequency.value);
+      return start.apply(this, args);
+    };
+    try {
+      game.impact(3, 0, "floor", 0.02, 0, 1, true);
+      const muted = pitches.length;
+      game.muted = false;
+      game.impact(3, 0, "floor", 0.02);
+      const plain = pitches.length;
+      game.impact(3, 0, "floor", 0.02, 0, 1, true);
+      game.impact(3, 1, "floor", 0.02, 0, 1, true);
+      game.silence();
+      return { muted, plain, pitches };
+    } finally {
+      OscillatorNode.prototype.start = start;
+    }
+  });
+  expect(counts.muted).toBe(0);
+  expect(counts.plain).toBe(3);
+  expect(counts.pitches).toHaveLength(13);
+  expect(counts.pitches[4]).toBeCloseTo(261.63 / 2);
+  expect(counts.pitches[9]).toBeCloseTo(293.66 / 2);
+});
+
+test("one floor throw can produce its own answering note", async ({ page }) => {
+  await openGame(page);
+  await page.locator("#sound").click();
+  await page.evaluate(async () => {
+    const { GameAudio } = await import("/src/audio.ts");
+    const impact = GameAudio.prototype.impact;
+    window.answers = 0;
+    GameAudio.prototype.impact = function (...args) {
+      if (args[6]) window.answers++;
+      return impact.apply(this, args);
+    };
+  });
+  await page.mouse.click(450, 610);
+  await expect
+    .poll(() => page.evaluate(() => window.answers), { timeout: 5000 })
+    .toBe(1);
+});
+
+test("the little contact and travel phrases respect mute and schedule their answers", async ({
+  page,
+}) => {
+  await openGame(page);
+  const counts = await page.evaluate(async () => {
+    const { GameAudio } = await import("/src/audio.ts");
+    const audio = new GameAudio();
+    const start = OscillatorNode.prototype.start;
+    const starts = [];
+    OscillatorNode.prototype.start = function (time) {
+      starts.push(time);
+      return start.call(this, time);
+    };
+    try {
+      audio.flourish(0, 3, true, true);
+      const mute = starts.length;
+      audio.muted = false;
+      audio.kiss(0, 0);
+      audio.rattle(1, 0.25);
+      audio.bodyNote(0, 0.01, 0.2, true);
+      const contact = starts.length;
+      audio.flourish(0, 2, false, false);
+      const double = starts.length - contact;
+      audio.flourish(0, 3, true, true);
+      return {
+        mute,
+        contact,
+        double,
+        all: starts.length,
+        span: Math.max(...starts) - Math.min(...starts),
+      };
+    } finally {
+      audio.silence();
+      OscillatorNode.prototype.start = start;
+    }
+  });
+  expect(counts).toMatchObject({ mute: 0, contact: 5, double: 2, all: 15 });
+  expect(counts.span).toBeGreaterThan(0.4);
 });

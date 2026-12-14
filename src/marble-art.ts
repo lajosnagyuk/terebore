@@ -1,3 +1,4 @@
+import { keySide } from "./views";
 import type { BallFinish } from "./palette";
 import * as THREE from "three";
 
@@ -51,7 +52,7 @@ function pigmentClouds() {
       const u = (x / size) * Math.PI * 2,
         v = (y / size) * Math.PI;
       const wave = Math.sin(u * 2 + Math.sin(v * 3 + Math.sin(u)) * 1.1);
-      // Soft pigment flow in moulded plastic; no mineral veins.
+      // Bake a twisting glass cane into the rotating pigment map.
       const cloud = wave * Math.sin(v) ** 2;
       const value = Math.round(
         Math.min(
@@ -61,7 +62,11 @@ function pigmentClouds() {
       );
       const i = (y * size + x) * 4;
       data[i] = data[i + 1] = data[i + 2] = value;
-      data[i + 3] = 255;
+      const bend =
+        Math.sin(u + 0.72 * Math.cos(v * 2)) * Math.sin(v) + 0.28 * Math.cos(v);
+      data[i + 3] = Math.round(
+        255 * (1 - THREE.MathUtils.smoothstep(Math.abs(bend), 0.035, 0.21)),
+      );
     }
   const texture = new THREE.DataTexture(data, size, size);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -100,6 +105,7 @@ export function createMarbleMaterial(
   material.userData.compression = compression;
   material.userData.impactNormal = impactNormal;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSide = keySide;
     shader.uniforms.uLuminescence = { value: finish === "light" ? 0.16 : 0 };
     shader.uniforms.uPerfect = { value: finish === "perfect" ? 1 : 0 };
     shader.uniforms.uMatte = { value: finish === "clay" ? 0.8 : 0 };
@@ -113,32 +119,51 @@ export function createMarbleMaterial(
         "#include <begin_vertex>\ntransformed = transformed * (1.0 + uCompression * .5) - uImpactNormal * dot(transformed, uImpactNormal) * uCompression * 1.5;",
       );
     shader.fragmentShader =
-      "uniform float uPerfect; uniform float uCelebration; uniform float uLuminescence; uniform float uMatte;\n" +
+      "uniform float uSide;uniform float uPerfect; uniform float uCelebration; uniform float uLuminescence; uniform float uMatte;\n" +
       shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#ifdef USE_MATCAP",
+      `
+      if(uSide<0.)uv.x=1.-uv.x;
+      #ifdef USE_MATCAP`,
+    );
     // A thick shell has its longest optical path just inside the silhouette.
     // Keep a narrow ink edge; the soft inner crescent gives a sense of depth.
     shader.fragmentShader = shader.fragmentShader.replace(
       "vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;",
       `
       float facing = clamp(abs(dot(normal, viewDir)), 0.0, 1.0);
-      float shell = exp(-pow((facing - 0.40) / 0.22, 2.0));
-      float innerWall = exp(-pow((facing - 0.61) / 0.15, 2.0));
+      // Filter the thin optical features over the projected pixel footprint.
+      float footprint=min(.34,fwidth(facing));
+      float shoulder=(facing-.40)/(.22+.18*footprint);
+      float shell=exp(-shoulder*shoulder);
+      float innerWall = exp(-pow(abs(facing - 0.61) / 0.15, 2.0));
       float lowerLight = (1.0 - smoothstep(-0.65, 0.30, normal.y));
       vec3 pigment = diffuseColor.rgb;
-      vec3 cloudyTint = mix(pigment, vec3(1.0, 0.95, 0.82), 0.20);
+      vec3 cloudyTint = mix(pigment, vec3(1.0, 0.91, 0.78), 0.15);
       vec3 outgoingLight = pigment * matcapColor.rgb;
+      float cane = sampledDiffuseColor.a * (1.-uMatte) * facing * facing;
+      outgoingLight += cane*(pigment*.36+vec3(.074,.062,.043));
       // Milkiness in the cavity, rich colour through the thicker shoulder.
       outgoingLight = mix(outgoingLight, cloudyTint, facing * facing * (0.22 + (1.0 - sampledDiffuseColor.r) * 0.24));
-      outgoingLight *= 1.0 - shell * 0.08;
+      vec2 litNormal=vec2(normal.x*uSide,normal.y);
+      float key=dot(vec3(litNormal,normal.z),vec3(-.52,.69,.5));
+      outgoingLight*=mix(vec3(.67,.73,.87),vec3(1.13,1.08,1.),smoothstep(-.18,.83,key));
+      outgoingLight *= 1.0 - shell * 0.17;
       outgoingLight = mix(outgoingLight, cloudyTint, (1.0 - facing) * 0.10);
       outgoingLight += cloudyTint * innerWall * (0.025 + lowerLight * 0.10);
       // Light carried around the shell makes a coloured halo beneath the rim.
-      float halo = exp(-pow((facing - 0.24) / 0.13, 2.0));
+      float halo = exp(-pow(abs(facing - 0.24) / (.13+.23*footprint), 2.0));
       outgoingLight += mix(pigment, vec3(1.0, 0.94, 0.78), 0.34)
-        * halo * (0.06 + lowerLight * 0.18);
+        * halo * (0.06 + lowerLight * 0.23);
       outgoingLight = mix(outgoingLight, vec3(1.0, 0.98, 0.94), matcapColor.a * (1.0 - uMatte));
-      float edge = smoothstep(0.065, 0.18, facing);
-      outgoingLight = mix(pigment * 0.21, outgoingLight, edge);
+      vec2 glint=(litNormal-vec2(-.36,.48))*vec2(6.,10.);
+      float d=length(glint),spark=length(litNormal-vec2(-.12,.58));
+      float aa=max(.14,.48*fwidth(d)),soft=max(.012,.48*fwidth(spark));
+      float reflection=.91*(1.-smoothstep(.81-aa,.81+aa,d))+.55*(1.-smoothstep(.047-soft,.047+soft,spark));
+      outgoingLight+=(1.-uMatte)*(reflection+.1*exp(-.38*d*d))*vec3(1.,.97,.89);
+      float edge=smoothstep(.035,.21+footprint*.44,facing);
+      outgoingLight=mix(pigment*.26,outgoingLight,edge);
       outgoingLight = mix(outgoingLight, cloudyTint, uLuminescence);
       outgoingLight += cloudyTint * uLuminescence * 0.25;
       // A diffuse inner light falls off before the thick shell, without a bright pinpoint.
@@ -146,7 +171,7 @@ export function createMarbleMaterial(
       float coreHalo = pow(facing, 8.0) * uPerfect;
       outgoingLight = mix(outgoingLight, vec3(1.0, 0.98, 0.94), coreHalo * 0.2366);
       outgoingLight = mix(outgoingLight, vec3(1.0, 0.94, 0.78), core * 0.44616);
-      outgoingLight = mix(outgoingLight, vec3(1.0,.91,.67), uCelebration*.28);
+      outgoingLight = mix(outgoingLight, vec3(1.0,.91,.67), uCelebration*.46);
       // Visual shell walls occupy 38.4% of the outer radius.
       // Optical thickness is independent of collision geometry.
       // Beer–Lambert absorption preserves a dense rim and a translucent centre.
@@ -163,7 +188,11 @@ export function createMarbleMaterial(
       transmission *= 1.0 - matcapColor.a;
       transmission *= 1.0 - uCelebration * .8;
       transmission *= 1.0 - uMatte * 0.45;
-      diffuseColor.a = 1.0 - transmission;
+      // Facing squared approaches zero almost linearly at a sphere's edge.
+      // Feather only the last partial pixel, even as resolution adapts.
+      float rim=facing*facing;
+      float width=max(.0001,length(vec2(dFdx(rim),dFdy(rim))));
+      diffuseColor.a=(1.-transmission)*mix(.48,1.,smoothstep(0.,.82*width,rim));
 
       `,
     );

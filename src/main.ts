@@ -1,7 +1,12 @@
+import { MarbleFeel, Journey, almost, release, personality } from "./feel";
+import { glassContact } from "./interiors";
+import { setupViews, setting, keySide } from "./views";
+import { Immersion, BouncePhrase } from "./resonance";
+import { Flight } from "./flight";
 import { PlayAreaSolver } from "./play-area-solver";
 import { createCollisionMaterials } from "./collision-materials";
 import { ColorDraw } from "./color-selection";
-import { clearsTriangle, clearCornerPoints } from "./play-area";
+import { insideTriangle, clearsTriangle, clearCornerPoints } from "./play-area";
 import { ScoreToken } from "./score-token";
 import { ContactShadows } from "./contact-shadows";
 import { GameAudio } from "./audio";
@@ -16,7 +21,13 @@ import { MatchLifecycle } from "./match-lifecycle";
 import { loadBest, saveBest } from "./persistence";
 import { pointerAim } from "./input";
 import "./style.css";
-import { roomMaterial, roomOutline } from "./room-art";
+import {
+  daylight,
+  sunrise,
+  warmth,
+  roomMaterial,
+  roomOutline,
+} from "./room-art";
 import { throwReadiness, clearScore, nextChain } from "./cadence";
 import { palette, lightColor } from "./palette";
 import { pickTarget, solveThrow, ThrowPreview, type AimTarget } from "./aiming";
@@ -40,8 +51,8 @@ room.position.copy(roomOffset);
 scene.add(room);
 room.updateMatrixWorld(true);
 const worldToRoomLighting = room.matrixWorld.clone().invert();
-scene.background = new THREE.Color("#eeeae2");
-scene.fog = new THREE.Fog("#eeeae2", 18, 43);
+scene.background = new THREE.Color("#f4ecdf");
+scene.fog = new THREE.Fog("#f4ecdf", 18, 43);
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
   powerPreference: "high-performance",
@@ -49,7 +60,7 @@ const renderer = new THREE.WebGLRenderer({
 const quality = new AdaptiveQuality(innerWidth, innerHeight, devicePixelRatio);
 renderer.setPixelRatio(quality.ratio);
 renderer.info.autoReset = false;
-renderer.setClearColor("#eeeae2");
+renderer.setClearColor("#f4ecdf");
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 $("#world").appendChild(renderer.domElement);
@@ -71,6 +82,8 @@ const world = new CANNON.World({
 });
 world.broadphase = new CANNON.SAPBroadphase(world);
 const collisionMaterials = createCollisionMaterials(world);
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
 const wallBodies = new Set<number>();
 function box(
   size: number[],
@@ -87,12 +100,10 @@ function box(
   mesh.rotation.y = rotation;
   mesh.receiveShadow = true;
   mesh.castShadow = true;
-  const edges = roomOutline(
-    new THREE.EdgesGeometry(mesh.geometry),
-    "#625c4c",
-    0.48,
-  );
-  mesh.add(edges);
+  if (size[1] <= 10 && size[0] !== 50)
+    mesh.add(
+      roomOutline(new THREE.EdgesGeometry(mesh.geometry), "#514439", 0.48),
+    );
   room.add(mesh);
   let body: CANNON.Body | undefined;
   if (physical) {
@@ -112,17 +123,21 @@ function box(
   }
   return body;
 }
-const floor = box([50, 0.3, 50], [10, -0.15, 10], "#e5d3b3")!;
-const solver = new PlayAreaSolver(floor);
+const floor = box([50, 0.3, 50], [10, -0.15, 10], "#eee1c9")!;
+const lively = $<HTMLInputElement>("#lively");
+lively.checked = new URLSearchParams(location.search).get("feel") !== "classic";
+const feel = new MarbleFeel(lively.checked);
+feel.configure(world);
+const solver = new PlayAreaSolver(floor, feel);
 solver.iterations = 12;
 world.solver = solver;
-box([0.22, 18, 35], [-3.15, 9, 14.3], "#b8c7bd");
-box([35, 18, 0.22], [14.3, 9, -3.15], "#f1e3cb");
-box([0.09, 0.16, 28], [-3, 0.08, 11], "#8c9c8b");
-box([28, 0.16, 0.09], [11, 0.08, -3], "#c8b392");
+const leftWall = box([0.22, 18, 35], [-3.15, 9, 14.3], "#99b9b3");
+box([35, 18, 0.22], [14.3, 9, -3.15], "#eac5b2");
+box([0.09, 0.16, 28], [-3, 0.08, 11], "#405854");
+box([28, 0.16, 0.09], [11, 0.08, -3], "#405854");
 // A low diagonal rail closes the two walls into a triangular collecting tray.
-box([7.1, 0.25, 0.18], [-0.5, 0.125, -0.5], "#936741", true, Math.PI / 4);
-box([7.1, 0.035, 0.22], [-0.5, 0.264, -0.5], "#d0a56c", false, Math.PI / 4);
+box([7.1, 0.25, 0.18], [-0.5, 0.125, -0.5], "#794738", true, Math.PI / 4);
+box([7.1, 0.035, 0.22], [-0.5, 0.264, -0.5], "#d8a372", false, Math.PI / 4);
 const trayShape = new THREE.Shape();
 trayShape.moveTo(-2.99, -2.99);
 trayShape.lineTo(-2.99, 1.97);
@@ -130,7 +145,7 @@ trayShape.lineTo(1.97, -2.99);
 trayShape.closePath();
 const tray = new THREE.Mesh(
   new THREE.ShapeGeometry(trayShape),
-  roomMaterial("#9eb97d", worldToRoomLighting),
+  roomMaterial("#24685f", worldToRoomLighting),
 );
 tray.material.side = THREE.DoubleSide;
 tray.rotation.x = Math.PI / 2;
@@ -138,11 +153,6 @@ tray.scale.y = 1;
 tray.position.y = 0.006;
 tray.receiveShadow = true;
 room.add(tray);
-const seamGeometry = new THREE.BufferGeometry().setFromPoints([
-  new THREE.Vector3(-3.025, 0, -3.025),
-  new THREE.Vector3(-3.025, 18, -3.025),
-]);
-room.add(roomOutline(seamGeometry, "#777464", 0.6));
 const radius = 0.36,
   geometry = new THREE.SphereGeometry(radius, 32, 20);
 function marbleMaterial(color: number, perfect = false) {
@@ -161,6 +171,9 @@ type Ball = {
   perfect: boolean;
   born: number;
   impact: number;
+  squash: number;
+  pullUntil: number;
+  journey: Journey;
   impactNormal: THREE.Vector3;
   launched: boolean;
   reachedPile: boolean;
@@ -197,7 +210,10 @@ const handCamera = new THREE.PerspectiveCamera(
   10,
 );
 handCamera.position.z = 5;
-const hand = new THREE.Mesh(geometry, marbleMaterial(0));
+const hand = new THREE.Mesh(
+  new THREE.SphereGeometry(radius, 64, 40),
+  marbleMaterial(0),
+);
 handScene.add(hand);
 const chanceSegments = Array.from(
   document.querySelectorAll<HTMLElement>(".chance-lights i"),
@@ -237,9 +253,17 @@ function updateHand() {
   $("#next-name").textContent = nextPerfect ? `Perfect ${p.name}` : p.name;
   updateChanceLights();
 }
-let lastSound = 0;
-let hintTimer: ReturnType<typeof setTimeout> | undefined;
-let chordTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSound = 0,
+  lastKiss = -10,
+  lastRattle = -10,
+  sweepAt = -10;
+
+function impactSurface(other: CANNON.Body, position: CANNON.Vec3) {
+  if (other.mass > 0) return "glass";
+  if (other === floor) return insideTriangle(position) ? "felt" : "floor";
+  if (wallBodies.has(other.id)) return other === leftWall ? "left" : "right";
+  return "rail";
+}
 function addBall(color: number, position: THREE.Vector3, perfect = false) {
   const body = new CANNON.Body({
     mass: 1,
@@ -250,6 +274,7 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
     sleepSpeedLimit: 0.16,
     sleepTimeLimit: 0.8,
   });
+  feel.tune(body, color, perfect);
   body.position.set(position.x, position.y, position.z);
   body.updateAABB();
   world.addBody(body);
@@ -265,6 +290,9 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
     perfect,
     born: elapsed,
     impact: -10,
+    squash: 0.025,
+    pullUntil: -1,
+    journey: new Journey(),
     impactNormal: new THREE.Vector3(0, 1, 0),
     launched: false,
     reachedPile: false,
@@ -273,6 +301,7 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
   };
   balls.push(ball);
   aimDirty = true;
+  const phrase = new BouncePhrase();
   body.addEventListener(
     "collide",
     (e: { contact: CANNON.ContactEquation; body: CANNON.Body }) => {
@@ -282,17 +311,76 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
           wallBodies.has(e.body.id) &&
           elapsed - ball.born < 2.2 &&
           impact > 1
-        )
+        ) {
           ball.banked = true;
+        }
+        if (
+          wallBodies.has(e.body.id) &&
+          impact > 0.76 &&
+          elapsed - ball.born < 4
+        )
+          ball.journey.bank(e.body.id, world.time);
         if (e.body.mass > 0) ball.reachedPile = true;
       }
       if (impact > 1.2) {
         ball.impact = elapsed;
+        ball.squash = feel.enabled
+          ? Math.min(0.046, 0.014 + 0.0042 * impact)
+          : 0.025;
+        if (feel.enabled && shotSerial > 0) ball.pullUntil = world.time + 1.65;
         ball.impactNormal.set(e.contact.ni.x, e.contact.ni.y, e.contact.ni.z);
+      }
+      const surface = impactSurface(e.body, body.position);
+      if (
+        !reduced.matches &&
+        ball === activeThrow &&
+        !ball.reachedPile &&
+        impact > 2 &&
+        surface !== "rail"
+      ) {
+        printBounce(ball, surface);
+      }
+      const pan = (body.position.x - body.position.z) * 0.13;
+      if (feel.enabled && shotSerial > 0 && surface === "glass") {
+        if (impact > 0.16 && impact <= 0.6 && elapsed - lastKiss > 0.21) {
+          audio.kiss(color, pan);
+          lastKiss = elapsed;
+        }
+        if (impact > 3.8 && elapsed - lastRattle > 0.36) {
+          const neighbour = balls.find(
+            (other) =>
+              other !== ball &&
+              other.body !== e.body &&
+              other.body.position.distanceSquared(body.position) < 2.56 &&
+              other.body.velocity.lengthSquared() < 0.36,
+          );
+          if (neighbour) {
+            audio.rattle(neighbour.color, pan);
+            lastRattle = elapsed;
+          }
+        }
       }
       if (impact > 0.6 && elapsed - lastSound > 0.07) {
         const volume = Math.min(0.045, impact * 0.007);
-        audio.impact(impact, color, e.body.mass > 0, volume);
+        const now = performance.now() / 1000;
+        const answer = ball.launched && !ball.reachedPile && phrase.strike(now);
+        audio.impact(
+          impact,
+          color,
+          glassContact(setting.value, surface, body.position)
+            ? "pane"
+            : surface,
+          volume,
+          pan,
+          immersion.level(now),
+          answer,
+        );
+        if (
+          feel.enabled &&
+          (balls.length === 1 || surface === "felt" || surface === "floor")
+        ) {
+          audio.bodyNote(color, volume, pan, balls.length === 1);
+        }
         lastSound = elapsed;
       }
     },
@@ -339,11 +427,14 @@ function readyToThrow() {
     )
   );
 }
+const immersion = new Immersion();
 function throwBall() {
   if (!readyToThrow() || dialogOpen() || !hasTarget) return;
   const { origin, velocity } = trajectory();
   const b = addBall(current, origin, currentPerfect);
   b.launched = true;
+  if (feel.enabled) b.pullUntil = world.time + 2.5;
+
   shotSerial++;
   activeThrow = b;
   readySince = -1;
@@ -357,17 +448,9 @@ function throwBall() {
   next = piece.color;
   nextPerfect = piece.perfect;
   updateHand();
+  immersion.attend(performance.now() / 1000);
   audio.tone(330, 0.018, 0.15);
   aimDirty = true;
-  $("#hint").textContent = "A little bounce. A little breath.";
-  clearTimeout(hintTimer);
-  hintTimer = setTimeout(() => {
-    $("#hint").textContent = aiming
-      ? `Click to bounce · ${target.surface}`
-      : lastPointerType === "touch"
-        ? "Drag to aim · release to throw"
-        : "Point to aim · click to throw";
-  }, 1800);
 }
 const dotGeometry = new THREE.SphereGeometry(0.052, 12, 8);
 const dotMaterial = new THREE.MeshMatcapMaterial({
@@ -419,7 +502,7 @@ const preview = new ThrowPreview();
 const targetMarker = new THREE.Mesh(
   new THREE.RingGeometry(0.12, 0.17, 32),
   new THREE.MeshBasicMaterial({
-    color: "#515d45",
+    color: "#264947",
     side: THREE.DoubleSide,
     toneMapped: false,
     depthWrite: false,
@@ -450,6 +533,7 @@ function refreshAim() {
   const points = preview.trace(
     target,
     balls.map((b) => b.body),
+    feel.enabled ? personality(current, currentPerfect) : undefined,
   );
   dots.count = points.length;
   points.forEach((point, i) => {
@@ -471,7 +555,7 @@ function refreshAim() {
   );
   aimDirty = false;
 }
-function aimAt(x: number, y: number) {
+function aimAt(x: number, y: number, userInput = true) {
   pointerPosition = { x, y };
   if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) {
     hasTarget = false;
@@ -479,7 +563,7 @@ function aimAt(x: number, y: number) {
     return;
   }
   camera.updateMatrixWorld();
-  room.updateMatrixWorld(true);
+  room.updateWorldMatrix(true, false);
   raycaster.setFromCamera(
     new THREE.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2),
     camera,
@@ -488,13 +572,19 @@ function aimAt(x: number, y: number) {
   const hit = pickTarget(raycaster.ray.clone().applyMatrix4(inverseRoom));
   hasTarget = !!hit;
   if (hit) {
+    if (userInput) immersion.attend(performance.now() / 1000);
     target = hit;
     aim = THREE.MathUtils.clamp((x / innerWidth - 0.5) * 2, -1, 1);
     power = THREE.MathUtils.clamp(trajectory().velocity.length() / 18, 0, 1);
-    $("#hint").textContent =
-      lastPointerType === "touch"
-        ? "Release to throw"
-        : `Click to bounce · ${hit.surface}`;
+    if (!document.body.classList.contains("playing")) {
+      const hint =
+        lastPointerType === "keyboard"
+          ? "Arrows to aim · Space to throw"
+          : lastPointerType === "touch"
+            ? "Drag to aim · release to throw"
+            : "Point to aim · click to throw";
+      if ($("#hint").textContent !== hint) $("#hint").textContent = hint;
+    }
   }
   drawAim(!!hit);
 }
@@ -515,7 +605,44 @@ const mistRotation = room.quaternion
   .clone()
   .invert()
   .multiply(camera.quaternion);
+const flight = new Flight(mistRotation);
+room.add(flight.mesh);
+const prints = Array.from({ length: 4 }, () => {
+  const mesh = new THREE.Mesh(
+    new THREE.RingGeometry(0.79, 1, 36),
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  mesh.visible = false;
+  mesh.renderOrder = -1;
+  room.add(mesh);
+  return { mesh, at: -10 };
+});
+let printIndex = 0;
+function printBounce(ball: Ball, surface: ReturnType<typeof impactSurface>) {
+  const mark = prints[printIndex++ % prints.length];
+  mark.at = elapsed;
+  const m = mark.mesh,
+    p = ball.body.position;
+  m.position.set(p.x, p.y, p.z);
+  if (surface === "left") {
+    m.rotation.set(0, Math.PI / 2, 0);
+    m.position.x = -3.02;
+  } else if (surface === "right") {
+    m.rotation.set(0, 0, 0);
+    m.position.z = -3.02;
+  } else {
+    m.rotation.set(-Math.PI / 2, 0, 0);
+    m.position.y = 0.025;
+  }
+  m.material.color.set(palette[ball.color].color);
+}
+let sunriseAt = -10;
 function puff(ball: Ball) {
+  if (reduced.matches) return;
   mist.emit(ball.mesh.position, palette[ball.color].color);
 }
 const scoreToken = new ScoreToken($(".score-effects"), $("header"));
@@ -548,20 +675,22 @@ function clearGroup(matched: Ball[], originatingShot: number) {
   const centre = new THREE.Vector3();
   for (const b of matched) centre.add(b.mesh.position);
   centre.divideScalar(matched.length);
-  const ring = new THREE.Mesh(
-    rippleGeometry,
-    new THREE.MeshBasicMaterial({
-      color: palette[matched[0].color].color,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.set(centre.x, 0.026, centre.z);
-  room.add(ring);
-  ripples.push({ mesh: ring, age: 0 });
+  if (!reduced.matches) {
+    const ring = new THREE.Mesh(
+      rippleGeometry,
+      new THREE.MeshBasicMaterial({
+        color: palette[matched[0].color].color,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(centre.x, 0.026, centre.z);
+    room.add(ring);
+    ripples.push({ mesh: ring, age: 0 });
+  }
   const screen = room.localToWorld(centre.clone()).project(camera);
   const clearedCorner = clearsTriangle(
     matched.map((ball) => ball.body.position),
@@ -575,7 +704,7 @@ function clearGroup(matched: Ball[], originatingShot: number) {
 
   score += points;
   $("#score").textContent = String(score);
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!reduced.matches) {
     $("#score").animate(
       [
         { transform: "scale(1)" },
@@ -590,15 +719,32 @@ function clearGroup(matched: Ball[], originatingShot: number) {
     $("#best").textContent = String(best);
     saveBest(best, () => localStorage);
   }
+  if (feel.enabled) release(balls, matched, world.time);
   for (const b of matched) {
     puff(b);
     removeBall(b);
   }
   // Removing supports must wake the pile so suspended marbles fall.
   for (const remaining of balls) remaining.body.wakeUp();
-  audio.tone(523, 0.045, 0.6);
-  clearTimeout(chordTimer);
-  chordTimer = setTimeout(() => audio.tone(784, 0.025, 0.7), 100);
+  if (clearedCorner) sunriseAt = elapsed;
+  audio.resolve(matched[0].color, chain, clearedCorner);
+  if (feel.enabled) {
+    const sweep = balls.length === 0;
+    if (sweep) {
+      sweepAt = elapsed;
+      sunriseAt = elapsed;
+    }
+    const traveler = matched.find((b) => b.journey.returned);
+    const solo = matched.reduce((a, b) =>
+      a.journey.banks >= b.journey.banks ? a : b,
+    );
+    audio.flourish(
+      (traveler ?? solo).color,
+      solo.journey.banks,
+      !!traveler,
+      sweep,
+    );
+  }
   scoreToken.show(
     points,
     matched.length,
@@ -708,7 +854,7 @@ surface.addEventListener("pointerdown", (e) => {
   lastPointerType = e.pointerType;
   surface.focus({ preventScroll: true });
   drag = { id: e.pointerId, width: innerWidth, height: innerHeight };
-  $(".hand-label").style.opacity = "0";
+
   surface.setPointerCapture(e.pointerId);
   aimFromPointer(e);
 });
@@ -720,7 +866,7 @@ surface.addEventListener("pointermove", (e) => {
 function cancelDrag() {
   touchFeedback.classList.remove("visible");
   drag = null;
-  $(".hand-label").style.opacity = "";
+
   drawAim(false);
 }
 surface.addEventListener("pointerup", (e) => {
@@ -732,7 +878,7 @@ surface.addEventListener("pointerup", (e) => {
   }
   aimFromPointer(e);
   drag = null;
-  $(".hand-label").style.opacity = "";
+
   if (hasTarget) throwBall();
   touchFeedback.classList.remove("visible");
   if (e.pointerType !== "mouse") drawAim(false);
@@ -748,7 +894,12 @@ surface.addEventListener("lostpointercapture", (e) => {
 });
 window.addEventListener("blur", cancelDrag);
 window.addEventListener("keydown", (e) => {
-  if (dialogOpen() || e.target instanceof HTMLButtonElement) return;
+  if (
+    dialogOpen() ||
+    e.target instanceof HTMLButtonElement ||
+    e.target instanceof HTMLSelectElement
+  )
+    return;
   if (e.code === "Escape") {
     cancelDrag();
     return;
@@ -784,6 +935,7 @@ window.addEventListener("keydown", (e) => {
 });
 $("#sound").onclick = () => {
   audio.muted = !audio.muted;
+  if (audio.muted) audio.silence();
   $("#sound").innerHTML = svg(audio.muted ? icons.mute : icons.sound);
   $("#sound").setAttribute("aria-pressed", String(!audio.muted));
   $("#sound").setAttribute(
@@ -793,6 +945,28 @@ $("#sound").onclick = () => {
   $("#sound").title = audio.muted ? "Turn sound on" : "Turn sound off";
   audio.tone(440, 0.03, 0.4);
 };
+lively.onchange = () => {
+  feel.enabled = lively.checked;
+  feel.configure(world);
+  audio.silence();
+  for (const b of balls) {
+    feel.tune(b.body, b.color, b.perfect);
+    b.pullUntil = -1;
+  }
+  aimDirty = true;
+};
+world.addEventListener("postStep", () => {
+  if (!feel.enabled || shotSerial === 0) return;
+  for (const b of balls)
+    if (
+      b.launched &&
+      b.reachedPile &&
+      !b.journey.returned &&
+      b.body.sleepState !== CANNON.Body.SLEEPING
+    )
+      b.journey.track(b.body.position);
+  if (world.stepnumber % 6 === 0) almost(balls, world.time, radius * 2);
+});
 $("#help").onclick = () => {
   $<HTMLDialogElement>("#help-dialog").showModal();
   cancelDrag();
@@ -809,14 +983,18 @@ $("#confirm-reset").onclick = () => {
   mist.clear();
   document.body.classList.remove("playing");
   matchLifecycle.reset();
-  clearTimeout(hintTimer);
-  clearTimeout(chordTimer);
+
+  audio.silence();
+  flight.clear();
+  sunriseAt = sweepAt = lastRattle = lastKiss = -10;
+  for (const mark of prints) mark.at = -10;
   $("#hint").textContent =
     lastPointerType === "touch"
       ? "Drag to aim · release to throw"
       : "Point to aim · click to throw";
   lastClear = -10;
   chain = 0;
+  immersion.reset();
   shotSerial = 0;
   lastClearShot = -1;
   activeThrow = null;
@@ -855,20 +1033,32 @@ let handAvailability = 1;
 function resize() {
   if (drag) cancelDrag();
   scoreToken.dismiss();
-  camera.aspect = innerWidth / innerHeight;
-  camera.fov = innerWidth < 640 ? 53 : 40;
-  camera.updateProjectionMatrix();
   quality.resize(innerWidth, innerHeight, devicePixelRatio);
   renderer.setPixelRatio(quality.ratio);
   renderer.setSize(innerWidth, innerHeight);
-  if (aiming) aimAt(pointerPosition.x, pointerPosition.y);
+  frameRoom();
+}
+function frameRoom() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = innerWidth < 640 ? 56 : 43;
+  camera.setViewOffset(
+    innerWidth,
+    innerHeight,
+    0,
+    -innerHeight * 0.045,
+    innerWidth,
+    innerHeight,
+  );
+
+  camera.updateProjectionMatrix();
+  if (aiming) aimAt(pointerPosition.x, pointerPosition.y, false);
   handCamera.aspect = camera.aspect;
   handCamera.updateProjectionMatrix();
   const visibleHeight = 2 * Math.tan(THREE.MathUtils.degToRad(35 / 2)) * 5;
   // Keep the resting hand below the release point, leaving the pile visible.
   // This presentation offset does not change the physical launch or aiming.
   camera.updateMatrixWorld();
-  room.updateMatrixWorld(true);
+  room.updateWorldMatrix(true, false);
   const releaseWorld = room.localToWorld(throwOrigin.clone());
   const releaseScreen = releaseWorld.clone().project(camera);
   const cameraRight = new THREE.Vector3().setFromMatrixColumn(
@@ -893,12 +1083,17 @@ function resize() {
   handLift = (8 * visibleHeight) / innerHeight;
   hand.position.set(handRestX, handRestY, 0);
   handBaseScale = (heldRadius * visibleHeight) / (innerHeight * radius);
-  const label = $(".hand-label");
-  label.style.left = `${((releaseScreen.x + 1) * innerWidth) / 2}px`;
-  label.style.top = `${heldY + heldRadius + 17}px`;
-  label.style.bottom = "auto";
+  // The accessible status also marks the top of the held marble for score placement.
+  $(".hand-label").style.top = `${heldY - heldRadius}px`;
   hand.scale.setScalar(handBaseScale);
 }
+const animateView = setupViews(
+  $<HTMLSelectElement>("#room"),
+  camera,
+  room,
+  renderer,
+  frameRoom,
+);
 window.addEventListener("resize", resize);
 resize();
 seed();
@@ -907,24 +1102,59 @@ updateHand();
 const gameplaySpeed = 1.38;
 let previous = performance.now();
 const handLabel = $(".hand-label");
-const instructionDetail = $(".instructions p");
+
 let displayedReady: boolean | undefined;
 let checkClock = 0;
+let settledChecked = false;
 let lastPreview = -10;
 const impactRotation = new THREE.Quaternion();
+let sceneryTime = 0;
+let lastDraw = previous;
+let drawInterval = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
   const frameMs = now - previous;
-  const dt = Math.min(frameMs / 1000, 0.05) * gameplaySpeed;
   previous = now;
   if (document.hidden) return;
   const paused = dialogOpen();
-  if (!paused && quality.sample(frameMs)) {
+  // The hand and room lighting change slowly on a settled board.
+  // Exclude throttled frames from adaptive quality decisions.
+  const asleep = balls.every((b) => b.body.sleepState === CANNON.Body.SLEEPING);
+  if (!asleep) settledChecked = false;
+  const settled = settledChecked && !matchLifecycle.busy;
+  const idle =
+    !(aiming && aimDirty) &&
+    !drag &&
+    !ripples.length &&
+    !mist.mesh.count &&
+    !flight.mesh.count &&
+    elapsed - sunriseAt > 1.6 &&
+    readySince >= 0 &&
+    elapsed - readySince > 1 &&
+    settled;
+  if ((paused || idle) && now - lastDraw < 65) return;
+  const resized = !paused && !idle && quality.sample(frameMs);
+  const dt =
+    Math.min(
+      (idle || paused ? now - lastDraw : frameMs) / 1000,
+      idle || paused ? 0.1 : 0.05,
+    ) * gameplaySpeed;
+  drawInterval = now - lastDraw;
+  lastDraw = now;
+  if (resized) {
     renderer.setPixelRatio(quality.ratio);
   }
+  const seconds = now / 1000;
+  const resonance = reduced.matches ? 0 : immersion.level(seconds);
   if (!paused) {
+    warmth.value = resonance * 0.68;
     elapsed += dt;
-    world.step(1 / 90, dt, 7);
+    // Let the room breathe after a sweep. A new throw immediately restores
+    // normal ambient movement without skipping ahead in the scenery.
+    const quiet = feel.enabled && balls.length === 0 && elapsed - sweepAt < 3.6;
+    if (!quiet) sceneryTime += dt;
+    if (asleep) world.time += dt;
+    else world.step(1 / 90, dt, 7);
     for (const celebration of matchLifecycle.takeReady(elapsed)) {
       clearGroup(
         balls.filter((b) => celebration.ids.includes(b.body.id)),
@@ -951,12 +1181,14 @@ function frame(now: number) {
       b.mesh.material.userData.glow.value = charge;
       const impactAge = elapsed - b.impact;
       const compression =
-        impactAge < 0.12 ? Math.sin((impactAge / 0.12) * Math.PI) * 0.025 : 0;
+        impactAge < 0.12 && !reduced.matches
+          ? Math.sin((impactAge / 0.12) * Math.PI) * b.squash
+          : 0;
       b.mesh.material.userData.compression.value = compression;
       b.mesh.material.userData.impactNormal.value
         .copy(b.impactNormal)
         .applyQuaternion(impactRotation.copy(b.mesh.quaternion).invert());
-      b.mesh.scale.setScalar(1 + charge * 0.085);
+      b.mesh.scale.setScalar(1 + (reduced.matches ? 0 : charge) * 0.085);
       if (
         b.body.position.x > 12 ||
         b.body.position.z > 14 ||
@@ -967,13 +1199,44 @@ function frame(now: number) {
       }
     }
     checkClock += dt;
-    if (checkClock > 0.07) {
+    if (!settled && checkClock > 0.07) {
+      // Run one final scan after sleep, including the dwell time of any match.
+      settledChecked = asleep;
       checkMatches();
       checkClock = 0;
     }
     mist.update(dt, mistRotation);
+    const motion = !reduced.matches;
+    if (!motion) flight.clear();
+    else if (
+      activeThrow &&
+      !activeThrow.reachedPile &&
+      activeThrow.body.velocity.lengthSquared() > 6.25
+    )
+      flight.update(
+        elapsed,
+        activeThrow.mesh.position,
+        activeThrow.color,
+        resonance,
+      );
+    else flight.update(elapsed, undefined, 0, resonance);
+    for (const { mesh, at } of prints) {
+      const age = (elapsed - at) / 0.46;
+      mesh.visible = motion && age < 1;
+      if (mesh.visible) {
+        mesh.scale.setScalar(0.19 + 0.56 * age);
+        mesh.material.opacity = 0.54 * (1 - age) ** 2;
+      }
+    }
+    daylight.value = motion ? 0.5 - 0.5 * Math.cos(elapsed * 0.0027) : 0;
+    sunrise.value = motion
+      ? Math.min(1, (elapsed - sunriseAt) / (sweepAt === sunriseAt ? 3.6 : 1.6))
+      : 1;
   }
   const ready = readyToThrow();
+  // Leave the next aim visible without drawing over the shot in flight.
+  dotMaterial.opacity = ready || drag ? 1 : 0.23;
+  targetMarker.material.opacity = ready || drag ? 1 : 0.45;
   if (ready && readySince < 0) readySince = elapsed;
   handAvailability = THREE.MathUtils.lerp(
     handAvailability,
@@ -981,10 +1244,7 @@ function frame(now: number) {
     1 - Math.exp(-dt * 10),
   );
   if (ready !== displayedReady) {
-    handLabel.textContent = ready ? "IN YOUR HAND" : "LET IT LAND";
-    instructionDetail.textContent = ready
-      ? "A little guidance. Throw to find out."
-      : "Watch this one settle. You can aim the next.";
+    handLabel.textContent = ready ? "Ready to throw" : "Marble in play";
     displayedReady = ready;
   }
   const handEase = 1 - Math.exp(-dt * 22);
@@ -996,7 +1256,7 @@ function frame(now: number) {
       (drag ? power * handLift : 0) -
       hand.position.y) *
     handEase;
-  hand.rotation.y += dt * (drag ? 0.7 : 0.12);
+  if (!paused && !reduced.matches) hand.rotation.y += dt * (drag ? 0.7 : 0.12);
   const reveal = THREE.MathUtils.clamp(
     (elapsed - lastThrow - 0.06) / 0.22,
     0,
@@ -1004,15 +1264,19 @@ function frame(now: number) {
   );
   hand.visible = reveal > 0;
   const spring =
-    1 - Math.pow(1 - reveal, 3) + Math.sin(reveal * Math.PI) * 0.12;
+    1 -
+    Math.pow(1 - reveal, 3) +
+    Math.sin(reveal * Math.PI) * (reduced.matches ? 0 : 0.12);
   const grip = drag ? power * 0.055 : 0;
-  const readyPulse = ready
-    ? 1 +
-      0.035 *
-        Math.sin(
-          THREE.MathUtils.clamp((elapsed - readySince) / 0.24, 0, 1) * Math.PI,
-        )
-    : 1;
+  const readyPulse =
+    ready && !reduced.matches
+      ? 1 +
+        0.035 *
+          Math.sin(
+            THREE.MathUtils.clamp((elapsed - readySince) / 0.24, 0, 1) *
+              Math.PI,
+          )
+      : 1;
   const scale = handBaseScale * spring * readyPulse * handAvailability;
   hand.scale.set(scale * (1 + grip), scale * (1 - grip), scale);
   if (
@@ -1036,7 +1300,9 @@ function frame(now: number) {
       : 0,
   );
   guideBufferHeight.value = renderer.domElement.height;
-  contacts.update(balls);
+  contacts.update(balls, resonance, keySide.value < 0);
+
+  animateView(reduced.matches ? 0 : sceneryTime * 0.47);
   renderer.info.reset();
   renderer.autoClear = true;
   renderer.render(scene, camera);
@@ -1045,8 +1311,9 @@ function frame(now: number) {
   renderer.render(handScene, handCamera);
 }
 document.addEventListener("visibilitychange", () => {
-  previous = performance.now();
+  lastDraw = previous = performance.now();
   quality.reset();
+  if (document.hidden) audio.silence();
   cancelDrag();
 });
 const stats = new URLSearchParams(location.search).has("stats")
@@ -1057,7 +1324,7 @@ if (stats) {
   stats.setAttribute("aria-label", "Rendering performance");
   document.body.appendChild(stats);
   setInterval(() => {
-    stats.textContent = `${quality.frameMs ? Math.round(1000 / quality.frameMs) : 0} fps · ${renderer.domElement.width} × ${renderer.domElement.height}`;
+    stats.textContent = `${drawInterval ? Math.round(1000 / drawInterval) : 0} fps · ${renderer.domElement.width} × ${renderer.domElement.height}`;
   }, 1000);
 }
 requestAnimationFrame(frame);
@@ -1066,6 +1333,7 @@ if (import.meta.env.DEV)
   Object.defineProperty(window, "__terebore", {
     get: () => ({
       score,
+      lively: feel.enabled,
       balls: balls.map((b) => ({
         color: b.color,
         perfect: b.perfect,
@@ -1076,6 +1344,9 @@ if (import.meta.env.DEV)
         },
         sleep: b.body.sleepState,
         banked: b.banked,
+        banks: b.journey.banks,
+        returned: b.journey.returned,
+        mass: b.body.mass,
         clearing: b.clearingAt >= 0,
       })),
       current,
@@ -1099,7 +1370,13 @@ if (import.meta.env.DEV)
         dots: dots.count,
       },
       rendering: {
-        fps: quality.frameMs ? Math.round(1000 / quality.frameMs) : 0,
+        resonance: immersion.level(performance.now() / 1000),
+        warmth: warmth.value,
+        guideOpacity: dotMaterial.opacity,
+        trail: flight.mesh.count,
+        prints: prints.filter((m) => m.mesh.visible).length,
+        sunrise: sunrise.value,
+        fps: drawInterval ? Math.round(1000 / drawInterval) : 0,
         pixelRatio: quality.ratio,
         width: renderer.domElement.width,
         height: renderer.domElement.height,
