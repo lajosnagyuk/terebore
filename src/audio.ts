@@ -13,6 +13,7 @@ const voices: Record<Surface, number[]> = {
 };
 
 export class GameAudio {
+  constructor(private readonly mode: "playback" | "ambient" = "playback") {}
   muted = true;
   private context?: AudioContext;
   private live = new Set<OscillatorNode>();
@@ -23,7 +24,7 @@ export class GameAudio {
       const session = (
         navigator as Navigator & { audioSession?: { type: string } }
       ).audioSession;
-      if (session) session.type = muted ? "auto" : "playback";
+      if (session) session.type = muted ? "auto" : this.mode;
     } catch {
       // Web Audio still works on browsers without session control.
     }

@@ -698,3 +698,21 @@ test("sound retries interrupted mobile audio on the next throw", async ({
   expect(await page.evaluate(() => navigator.audioSession.type)).toBe("auto");
   expect(await page.evaluate(() => window.resumeAttempts)).toBe(2);
 });
+
+test("ambient audio opts into mixing only after a tap", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "audioSession", {
+      value: { type: "auto" },
+    });
+  });
+  await page.goto("/?audio=ambient");
+  const mode = () => page.evaluate(() => navigator.audioSession.type);
+  const sound = page.locator("#sound");
+  expect(await mode()).toBe("auto");
+  await sound.click();
+  expect(await mode()).toBe("ambient");
+  await page.mouse.click(450, 440);
+  expect(await mode()).toBe("ambient");
+  await sound.click();
+  expect(await mode()).toBe("auto");
+});

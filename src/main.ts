@@ -201,7 +201,11 @@ let hasTarget = true,
 let pointerPosition = { x: innerWidth * 0.5, y: innerHeight * 0.58 };
 const raycaster = new THREE.Raycaster();
 const inverseRoom = new THREE.Matrix4();
-const audio = new GameAudio();
+const audio = new GameAudio(
+  new URLSearchParams(location.search).get("audio") === "ambient"
+    ? "ambient"
+    : "playback",
+);
 const handScene = new THREE.Scene();
 const handCamera = new THREE.PerspectiveCamera(
   35,
