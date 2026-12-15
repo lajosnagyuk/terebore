@@ -669,3 +669,32 @@ test("a clean sweep lights the empty table without blocking a throw", async ({
   await page.mouse.click(450, 440);
   await expect.poll(async () => (await state(page)).balls.length).toBe(1);
 });
+
+test("sound retries interrupted mobile audio on the next throw", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "audioSession", {
+      value: { type: "auto" },
+    });
+    window.resumeAttempts = 0;
+    Object.defineProperty(AudioContext.prototype, "state", {
+      get: () => "interrupted",
+    });
+    AudioContext.prototype.resume = async function () {
+      window.resumeAttempts++;
+    };
+  });
+  await openGame(page);
+  const sound = page.locator("#sound");
+  await sound.click();
+  expect(await page.evaluate(() => navigator.audioSession.type)).toBe(
+    "playback",
+  );
+  expect(await page.evaluate(() => window.resumeAttempts)).toBe(1);
+  await page.mouse.click(450, 440);
+  expect(await page.evaluate(() => window.resumeAttempts)).toBe(2);
+  await sound.click();
+  expect(await page.evaluate(() => navigator.audioSession.type)).toBe("auto");
+  expect(await page.evaluate(() => window.resumeAttempts)).toBe(2);
+});

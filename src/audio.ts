@@ -16,6 +16,37 @@ export class GameAudio {
   muted = true;
   private context?: AudioContext;
   private live = new Set<OscillatorNode>();
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    // Request media routing only when the player explicitly enables sound.
+    try {
+      const session = (
+        navigator as Navigator & { audioSession?: { type: string } }
+      ).audioSession;
+      if (session) session.type = muted ? "auto" : "playback";
+    } catch {
+      // Web Audio still works on browsers without session control.
+    }
+    if (muted) this.silence();
+    else this.unlock();
+  }
+  // Resume from the player's gesture, even if old voices filled the pool
+  // while the audio clock was interrupted by another app.
+  unlock() {
+    if (this.muted) return;
+    try {
+      if (!this.context || this.context.state === "closed") {
+        this.live.clear();
+        this.context = new AudioContext();
+      }
+      if (this.context.state !== "running") {
+        this.silence();
+        void this.context.resume().catch(() => {});
+      }
+    } catch {
+      // A later tap can retry if the browser denied access.
+    }
+  }
   silence() {
     for (const voice of this.live) voice.stop();
     this.live.clear();
@@ -24,7 +55,7 @@ export class GameAudio {
     if (this.muted || this.live.size >= 24) return;
     try {
       const ctx = (this.context ??= new AudioContext());
-      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+
       const now = ctx.currentTime + delay,
         osc = ctx.createOscillator(),
         gain = ctx.createGain();

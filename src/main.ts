@@ -430,6 +430,7 @@ function readyToThrow() {
 const immersion = new Immersion();
 function throwBall() {
   if (!readyToThrow() || dialogOpen() || !hasTarget) return;
+  audio.unlock();
   const { origin, velocity } = trajectory();
   const b = addBall(current, origin, currentPerfect);
   b.launched = true;
@@ -934,8 +935,7 @@ window.addEventListener("keydown", (e) => {
   }
 });
 $("#sound").onclick = () => {
-  audio.muted = !audio.muted;
-  if (audio.muted) audio.silence();
+  audio.setMuted(!audio.muted);
   $("#sound").innerHTML = svg(audio.muted ? icons.mute : icons.sound);
   $("#sound").setAttribute("aria-pressed", String(!audio.muted));
   $("#sound").setAttribute(
