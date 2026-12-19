@@ -93,6 +93,8 @@ export function solveThrow(target: AimTarget) {
 /** A bounded aiming sketch, not a second physics world. */
 export class ThrowPreview {
   bounces = 0;
+  readonly distances = new Float32Array(64);
+  readonly visibility = new Float32Array(64);
   trace(
     target: AimTarget,
     pile: { position: { x: number; y: number; z: number } }[] = [],
@@ -104,6 +106,9 @@ export class ThrowPreview {
     const points: Vector3[] = [];
     const damping = Math.pow(0.82, physicsStep);
     this.bounces = 0;
+    let distance = 0;
+    let confidence = 1;
+    const previous = position.clone();
     // At most four simple room rebounds; no spin, friction solver, or pile outcome.
     for (let step = 0; step < 300; step++) {
       velocity
@@ -128,27 +133,52 @@ export class ThrowPreview {
         }
       }
       if (bounced) this.bounces++;
-      // Rail edges and the live pile are where the player discovers the result.
-      const railAcross = (position.x + position.z + 1) / Math.SQRT2;
-      const railAlong = (position.x - position.z) / Math.SQRT2;
-      const nearRail =
-        Math.abs(railAcross) < 0.09 + ballRadius &&
-        Math.abs(railAlong) < 3.55 + ballRadius &&
-        position.y < 0.25 + ballRadius;
-      const nearPile = pile.some(
-        ({ position: p }) =>
+      distance += previous.distanceTo(position);
+      previous.copy(position);
+      // Measure from the sphere to the closest point on the solid rail.
+      // Its top corners leave more room than an expanded bounding box.
+      const across = Math.abs(position.x + position.z + 1) / Math.SQRT2;
+      const along = Math.abs(position.x - position.z) / Math.SQRT2;
+      const railGap =
+        Math.hypot(
+          Math.max(0, across - 0.09),
+          Math.max(0, along - 3.55),
+          Math.max(0, position.y - 0.25),
+        ) - ballRadius;
+      let nearestSq = Infinity;
+      for (const { position: p } of pile) {
+        nearestSq = Math.min(
+          nearestSq,
           (p.x - position.x) ** 2 +
             (p.y - position.y) ** 2 +
-            (p.z - position.z) ** 2 <
-          (ballRadius * 2 + 0.04) ** 2,
+            (p.z - position.z) ** 2,
+        );
+      }
+      const pileGap = Math.sqrt(nearestSq) - (2 * ballRadius + 0.04);
+      // A grazing shot loses certainty even if it narrowly clears the obstacle.
+      const gap = Math.min(railGap, pileGap);
+      confidence = Math.min(
+        confidence,
+        MathUtils.smoothstep(gap, 0, ballRadius),
       );
       const finished =
-        nearRail ||
-        nearPile ||
+        gap <= 0 ||
         this.bounces >= 4 ||
         (bounced && position.y === ballRadius && velocity.y < 0.9);
-      if (step % 5 === 0 || bounced || finished) points.push(position.clone());
+      if (step % 5 === 0 || bounced || finished) {
+        this.distances[points.length] = distance;
+        this.visibility[points.length] = finished ? 0 : confidence;
+        points.push(position.clone());
+      }
       if (finished) break;
+    }
+    // Feather the approach locally, leaving the launch end unchanged.
+    for (let i = points.length - 2; i >= 0; i--) {
+      const spacing = this.distances[i + 1] - this.distances[i];
+      this.visibility[i] = Math.min(
+        this.visibility[i],
+        this.visibility[i + 1] + spacing / 1.6,
+      );
     }
     return points;
   }

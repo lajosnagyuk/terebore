@@ -607,9 +607,12 @@ function refreshAim() {
   dots.count = points.length;
   points.forEach((point, i) => {
     aimTransform.position.copy(point);
-    const progress = i / Math.max(1, points.length - 1);
+    const progress = Math.min(1, preview.distances[i] / 16);
     aimTransform.scale.setScalar(1 - progress * 0.62);
-    dotOpacity.setX(i, 0.95 * Math.pow(1 - progress, 0.7));
+    dotOpacity.setX(
+      i,
+      0.95 * Math.pow(1 - progress, 0.7) * preview.visibility[i],
+    );
     aimTransform.updateMatrix();
     dots.setMatrixAt(i, aimTransform.matrix);
   });

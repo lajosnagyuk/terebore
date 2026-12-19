@@ -1,3 +1,4 @@
+import { personality } from "./feel";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Ray, Vector3 } from "three";
@@ -101,5 +102,35 @@ test("guidance stays bounded across floor and wall targets", () => {
     assert.ok(points.length > 1 && points.length <= 64);
     assert.ok(guide.bounces <= 4);
     assert.ok(points.every((p) => p.toArray().every(Number.isFinite)));
+  }
+});
+
+test("a one-pixel sweep over the rail fades the continuation without rescaling the launch", () => {
+  // Adjacent centre-line pointer positions at y=579 and 580 in a 540×960 view.
+  const guide = new ThrowPreview();
+  const sample = (x: number, z: number) => {
+    const points = guide.trace(
+      {
+        ...targets[0],
+        point: new Vector3(x, 0, z),
+      },
+      [],
+      personality(0),
+    );
+    return points.map((_, i) => ({
+      distance: guide.distances[i],
+      visibility: guide.visibility[i],
+    }));
+  };
+  const before = sample(0.14749, 0.3069);
+  const after = sample(0.17063, 0.33543);
+  assert.ok(before.length > 13 && after.length > 13);
+  assert.ok(before[13].visibility > 0);
+  assert.ok(after[13].visibility > before[13].visibility);
+  assert.ok(after[13].visibility < 0.3);
+  for (let i = 0; i < 9; i++) {
+    assert.equal(before[i].visibility, 1);
+    assert.equal(after[i].visibility, 1);
+    assert.ok(Math.abs(after[i].distance - before[i].distance) < 0.05);
   }
 });
