@@ -445,3 +445,28 @@ test("the little contact and travel phrases respect mute and schedule their answ
   expect(counts).toMatchObject({ mute: 0, contact: 5, double: 2, all: 15 });
   expect(counts.span).toBeGreaterThan(0.4);
 });
+
+test("a Midnight bank carries shell spin and a brief collision pulse into the captive lights", async ({
+  page,
+}) => {
+  await openGame(page);
+  await page.selectOption("#room", "midnight");
+  await page.evaluate(async () => {
+    const { CaptiveLights } = await import("/src/captive-lights.ts");
+    const update = CaptiveLights.prototype.update;
+    window.spinSeen = false;
+    window.pulseSeen = false;
+    CaptiveLights.prototype.update = function (...args) {
+      update.apply(this, args);
+      if (args[4]?.length() > 1) window.spinSeen = true;
+      if (this.points[0].w > 1.05) window.pulseSeen = true;
+    };
+  });
+  await page.mouse.click(380, 180);
+  await page.waitForFunction(() => window.spinSeen && window.pulseSeen);
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__terebore.balls.some((b) => b.banked)),
+    )
+    .toBe(true);
+});

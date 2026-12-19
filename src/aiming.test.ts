@@ -134,3 +134,32 @@ test("a one-pixel sweep over the rail fades the continuation without rescaling t
     assert.ok(Math.abs(after[i].distance - before[i].distance) < 0.05);
   }
 });
+
+for (const axis of ["x", "z"] as const) {
+  test(`ring and launch stay continuous at the ${axis} wall's floor edge`, () => {
+    const eye = new Vector3(8, 8, 10);
+    const aim = (point: Vector3) =>
+      pickTarget(new Ray(eye, point.clone().sub(eye).normalize()))!;
+    // Cover both the tray and the part beyond the usual bank target limit.
+    for (const along of [-1, 1, 3]) {
+      const seam = new Vector3(along, 0, along);
+      seam[axis] = -3.04;
+      const floor = seam.clone();
+      floor[axis] += 0.01;
+      const wall = seam.clone();
+      wall.y = 0.01;
+      const a = aim(floor),
+        b = aim(wall);
+      assert.equal(a.surface, "floor");
+      assert.equal(b.surface, axis === "x" ? "left wall" : "right wall");
+      assert.ok(a.point.distanceTo(b.point) < 0.02);
+      assert.ok(a.normal.angleTo(b.normal) < 0.01);
+      const first = solveThrow(a),
+        second = solveThrow(b);
+      assert.ok(first.velocity.distanceTo(second.velocity) < 0.01);
+      assert.ok(first.destination.distanceTo(second.destination) < 0.001);
+      const guide = new ThrowPreview();
+      assert.ok(guide.trace(a)[6].distanceTo(guide.trace(b)[6]) < 0.01);
+    }
+  });
+}

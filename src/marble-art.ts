@@ -193,7 +193,8 @@ export function createMarbleMaterial(
           float size=uSparkCount==1?1.:mix(.17,.38,nearSide)+.91*mainStar;
           float centre=1./(1.+dist/(.008*size+.24*pixel*pixel));
           float brightness=spark.w*(uSparkCount==1?1.:mix(.17,1.18,max(nearSide,mainStar)));
-          cores+=mix(vec3(1.,.95,.82),vec3(1.,.67,.23),mainStar)*brightness*(2.75*centre*centre+.42*centre);
+          float warmth=max(mainStar, max(0.,spark.w-1.));
+          cores+=mix(vec3(1.,.95,.82),vec3(1.,.67,.23),warmth)*brightness*(2.75*centre*centre+.42*centre);
           energy+=brightness*size/(1.+25.*dist/size);
         }
         vec3 light=vec3(0.);

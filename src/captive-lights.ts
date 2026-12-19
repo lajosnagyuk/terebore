@@ -1,6 +1,8 @@
-import { Euler, Vector3, Vector4 } from "three";
+import { Euler, Quaternion, Vector3, Vector4 } from "three";
 import { lightCount, type BallFinish } from "./palette";
 
+const identity = new Quaternion();
+const stationary = new Vector3();
 export const maxLights = lightCount("perfect", 0);
 
 // Equal-radius arrangements, with opposite poles for the two bipyramids.
@@ -40,6 +42,11 @@ export class CaptiveLights {
   private readonly targets = this.points.map(() => new Vector3());
   private readonly kick = new Vector3();
   private readonly separation = new Vector3();
+  private readonly spin = new Vector3();
+  private readonly turn = new Quaternion();
+  private readonly drift = new Quaternion();
+  private pulse = 0;
+  private recoil = 0;
   constructor(
     private readonly finish: BallFinish,
     private readonly phase: number,
@@ -48,10 +55,69 @@ export class CaptiveLights {
     this.count = { value: lights };
   }
 
-  update(time: number, dt: number, velocity: Vector3, still: boolean) {
+  // Both vectors are in camera space. The normal points towards the contact.
+  impact(speed: number, normal: Vector3, incoming: Vector3) {
+    const strength = Math.min(1, Math.max(0, (speed - 1.2) / 6));
+    if (!strength || !this.count.value) return;
+    this.recoil = Math.max(this.recoil, strength);
+    this.pulse = Math.max(this.pulse, strength);
+    this.separation.crossVectors(normal, incoming).clampLength(0, 9);
+    this.spin
+      .addScaledVector(this.separation, -0.85 * Math.sqrt(strength))
+      .clampLength(0, 8);
+    // The velocity change already carries the group towards the glass.
+    // Compress its far side more than its near side along the contact axis.
+    for (let i = 0; i < this.count.value; i++) {
+      const p = this.points[i];
+      const depth = p.x * normal.x + p.y * normal.y + p.z * normal.z;
+      this.velocities[i].addScaledVector(normal, -depth * strength * 6);
+    }
+  }
+
+  update(
+    time: number,
+    dt: number,
+    velocity: Vector3,
+    still: boolean,
+    angularVelocity = stationary,
+  ) {
     const perfect = this.finish === "perfect",
       galaxy = this.finish === "light";
     const count = this.count.value;
+    if (!count) return;
+    if (still) {
+      this.spin.setScalar(0);
+      this.drift.identity();
+      this.pulse = 0;
+      this.recoil = 0;
+    } else if (dt > 0) {
+      // Follow a fraction of shell rotation. Residual spin carries on after
+      // the shell stops, then the preferred viewing angle gently returns.
+      this.spin.lerp(
+        this.separation
+          .copy(angularVelocity)
+          .multiplyScalar(0.22)
+          .clampLength(0, 4),
+        1 - Math.exp(-4 * dt),
+      );
+      const rate = this.spin.length();
+      if (rate > 0.001) {
+        this.turn.setFromAxisAngle(
+          this.separation.copy(this.spin).normalize(),
+          rate * dt,
+        );
+        this.drift.premultiply(this.turn).normalize();
+        for (let i = 0; i < count; i++) {
+          const p = this.points[i];
+          const rotated = this.separation
+            .set(p.x, p.y, p.z)
+            .applyQuaternion(this.turn);
+          p.set(rotated.x, rotated.y, rotated.z, p.w);
+          this.velocities[i].applyQuaternion(this.turn);
+        }
+      }
+      this.drift.slerp(identity, 1 - Math.exp((-2.6 * dt) / (1 + rate * rate)));
+    }
     this.kick
       .subVectors(this.previous, velocity)
       .multiplyScalar(0.62)
@@ -81,6 +147,7 @@ export class CaptiveLights {
           .copy(vertex)
           .applyAxisAngle(poles[0], spin)
           .applyEuler(this.rotation)
+          .applyQuaternion(this.drift)
           .multiplyScalar(nucleus ? 0.53 : 0.3 + 0.05 * (satellites - 2));
       }
       if (still || !this.initialized) {
@@ -89,12 +156,18 @@ export class CaptiveLights {
       }
       if (still) continue;
       v.add(this.kick);
+      p.w = 1 + 0.55 * this.pulse;
     }
     this.initialized = true;
     if (still) return;
+    this.pulse *= Math.exp(-15 * dt);
     // Substeps keep springs stable during the slower idle render cadence.
     for (let left = dt; left > 0; left -= 1 / 90) {
       const h = Math.min(left, 1 / 90);
+      // Let a hard knock carry the lights past centre on the first return.
+      const pull = (46 + 68 * this.recoil) * h;
+      const drag = Math.exp((-9.6 + 3.2 * this.recoil) * h);
+      this.recoil *= Math.exp(-2.9 * h);
       for (let i = 0; i < count; i++) {
         const p = this.points[i],
           v = this.velocities[i];
@@ -115,10 +188,10 @@ export class CaptiveLights {
         const p = this.points[i],
           v = this.velocities[i];
         const goal = this.targets[i];
-        v.x += (goal.x - p.x) * 46 * h;
-        v.y += (goal.y - p.y) * 46 * h;
-        v.z += (goal.z - p.z) * 46 * h;
-        v.multiplyScalar(Math.exp(-9.6 * h));
+        v.x += (goal.x - p.x) * pull;
+        v.y += (goal.y - p.y) * pull;
+        v.z += (goal.z - p.z) * pull;
+        v.multiplyScalar(drag);
         p.x += v.x * h;
         p.y += v.y * h;
         p.z += v.z * h;

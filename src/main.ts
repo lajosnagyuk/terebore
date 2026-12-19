@@ -197,6 +197,9 @@ let elapsed = 0,
   lastThrow = -10;
 const colorDraw = new ColorDraw();
 const lightVelocity = new THREE.Vector3();
+const lightSpin = new THREE.Vector3();
+const contactDirection = new THREE.Vector3();
+const incoming = new THREE.Vector3();
 const roomVelocityToView = new THREE.Matrix3();
 let current = colorDraw.capture(0),
   next = colorDraw.capture(1),
@@ -376,6 +379,25 @@ function addBall(
           : 0.025;
         if (feel.enabled && shotSerial > 0) ball.pullUntil = world.time + 1.65;
         ball.impactNormal.set(e.contact.ni.x, e.contact.ni.y, e.contact.ni.z);
+        if (!reduced.matches) {
+          contactDirection
+            .copy(ball.impactNormal)
+            .multiplyScalar(e.contact.bi === body ? 1 : -1)
+            .applyMatrix3(roomVelocityToView);
+          // Use the same incoming direction for both shells. Their opposing
+          // contact normals give the lights opposite twists on a glancing hit.
+          const a = e.contact.bi.velocity,
+            b = e.contact.bj.velocity;
+          incoming
+            .set(a.x - b.x, a.y - b.y, a.z - b.z)
+            .multiplyScalar(a.lengthSquared() < b.lengthSquared() ? -1 : 1)
+            .applyMatrix3(roomVelocityToView);
+          mesh.material.userData.sparks.impact(
+            impact,
+            contactDirection,
+            incoming,
+          );
+        }
       }
       const surface = impactSurface(e.body, body.position);
       if (
@@ -568,6 +590,7 @@ dots.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 room.add(dots);
 const aimTransform = new THREE.Object3D();
 const preview = new ThrowPreview();
+const markerEye = camera.position.clone().applyMatrix4(worldToRoomLighting);
 const targetMarker = new THREE.Mesh(
   new THREE.RingGeometry(0.12, 0.17, 32),
   new THREE.MeshBasicMaterial({
@@ -618,9 +641,13 @@ function refreshAim() {
   });
   dots.instanceMatrix.needsUpdate = true;
   dotOpacity.needsUpdate = true;
+  // Pull the tilted ring clear of the skirting along the viewing ray,
+  // keeping its centre under the pointer even at the join.
+  const { x, y, z } = target.normal;
   targetMarker.position
     .copy(target.point)
-    .addScaledVector(target.normal, 0.022);
+    .addScaledVector(target.normal, 0.022)
+    .lerp(markerEye, 0.08 * y * Math.hypot(x, z));
   targetMarker.quaternion.setFromUnitVectors(
     new THREE.Vector3(0, 0, 1),
     target.normal,
@@ -1244,6 +1271,11 @@ function frame(now: number) {
   if (resized) {
     renderer.setPixelRatio(quality.ratio);
   }
+  lighting.uRoomToView.value.multiplyMatrices(
+    camera.matrixWorldInverse,
+    room.matrixWorld,
+  );
+  roomVelocityToView.setFromMatrix4(lighting.uRoomToView.value);
   const seconds = now / 1000;
   audio.room = rooms[setting.value].name;
   audio.energy = rhythm.level(seconds);
@@ -1411,20 +1443,18 @@ function frame(now: number) {
   );
   guideBufferHeight.value = renderer.domElement.height;
   contacts.mesh.visible = !night.value;
-  lighting.uRoomToView.value.multiplyMatrices(
-    camera.matrixWorldInverse,
-    room.matrixWorld,
-  );
-  roomVelocityToView.setFromMatrix4(lighting.uRoomToView.value);
   const step = paused ? 0 : dt;
   for (const ball of balls) {
     const v = ball.body.velocity;
+    const spin = ball.body.angularVelocity;
+    lightSpin.set(spin.x, spin.y, spin.z).applyMatrix3(roomVelocityToView);
     lightVelocity.set(v.x, v.y, v.z).applyMatrix3(roomVelocityToView);
     ball.mesh.material.userData.sparks.update(
       elapsed,
       step,
       lightVelocity,
       reduced.matches,
+      lightSpin,
     );
   }
   hand.material.userData.sparks.update(
