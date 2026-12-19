@@ -248,7 +248,7 @@ test("independent score bursts stay bounded, rise slowly before fading, and clea
     return output;
   });
   expect(result.count).toBe(3);
-  expect(result.stroke).toBe("2px");
+  expect(result.stroke).toBe("0px");
   expect(result.background).toBe("rgba(0, 0, 0, 0)");
   expect(result.keyframes.map((frame) => frame.offset)).toEqual([
     0, 0.16, 0.79, 1,
@@ -395,9 +395,15 @@ test("one floor throw can produce its own answering note", async ({ page }) => {
     };
   });
   await page.mouse.click(450, 610);
-  await expect
-    .poll(() => page.evaluate(() => window.answers), { timeout: 5000 })
-    .toBe(1);
+  // Software rendering can take several seconds to simulate a single bounce.
+  await page.waitForFunction(
+    () =>
+      window.__terebore.cadence.shots === 1 &&
+      window.__terebore.cadence.age >= 1.8,
+    undefined,
+    { timeout: 30000 },
+  );
+  expect(await page.evaluate(() => window.answers)).toBe(1);
 });
 
 test("the little contact and travel phrases respect mute and schedule their answers", async ({

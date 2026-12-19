@@ -1,4 +1,6 @@
-import { keySide } from "./views";
+import { CaptiveLights, maxLights } from "./captive-lights";
+import { lighting, lightShader } from "./marble-light";
+import { night, keySide } from "./views";
 import type { BallFinish } from "./palette";
 import * as THREE from "three";
 
@@ -83,6 +85,7 @@ export function createMarbleMaterial(
   color: string,
   variant = Math.random(),
   finish: BallFinish = "normal",
+  sparks = new CaptiveLights(finish, variant * 6.28),
 ) {
   const tint = new THREE.Color(color);
   tint.offsetHSL(
@@ -98,6 +101,7 @@ export function createMarbleMaterial(
     transparent: true,
     depthWrite: false,
   });
+  material.userData.sparks = sparks;
   const glow = { value: 0 };
   material.userData.glow = glow;
   const compression = { value: 0 };
@@ -105,6 +109,9 @@ export function createMarbleMaterial(
   material.userData.compression = compression;
   material.userData.impactNormal = impactNormal;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSparks = { value: sparks.points };
+    shader.uniforms.uSparkCount = sparks.count;
+    shader.uniforms.uNight = night;
     shader.uniforms.uSide = keySide;
     shader.uniforms.uLuminescence = { value: finish === "light" ? 0.16 : 0 };
     shader.uniforms.uPerfect = { value: finish === "perfect" ? 1 : 0 };
@@ -118,8 +125,11 @@ export function createMarbleMaterial(
         "#include <begin_vertex>",
         "#include <begin_vertex>\ntransformed = transformed * (1.0 + uCompression * .5) - uImpactNormal * dot(transformed, uImpactNormal) * uCompression * 1.5;",
       );
+    Object.assign(shader.uniforms, lighting);
     shader.fragmentShader =
-      "uniform float uSide;uniform float uPerfect; uniform float uCelebration; uniform float uLuminescence; uniform float uMatte;\n" +
+      lightShader +
+      `uniform int uSparkCount; uniform vec4 uSparks[${maxLights}];\n` +
+      "uniform bool uNight;uniform float uSide;uniform float uPerfect; uniform float uCelebration; uniform float uLuminescence; uniform float uMatte;\n" +
       shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       "#ifdef USE_MATCAP",
@@ -166,8 +176,47 @@ export function createMarbleMaterial(
       outgoingLight=mix(pigment*.26,outgoingLight,edge);
       outgoingLight = mix(outgoingLight, cloudyTint, uLuminescence);
       outgoingLight += cloudyTint * uLuminescence * 0.25;
-      // A diffuse inner light falls off before the thick shell, without a bright pinpoint.
-      float core = pow(facing, 24.0) * uPerfect;
+      if(uSparkCount>0 || uNight){
+        float r2=max(0.,1.-facing*facing);
+        // Resolve the point of light even on distant marbles.
+        vec2 axis=(normal-facing*viewDir).xy;
+        float pixel=max(length(dFdx(axis)),length(dFdy(axis)));
+        float energy=0.;
+        vec3 cores=vec3(0.);
+        // Project soft billboards inside the shell in the existing glass pass.
+        for(int i=0;i<uSparkCount;i++){
+          vec4 spark=uSparks[i];
+          vec2 offset=axis-(spark.xy-viewDir.xy*spark.z);
+          float dist=dot(offset,offset);
+          float mainStar=i==0?max(uPerfect,step(.1,uLuminescence)):0.;
+          float nearSide=smoothstep(-.52,.4,spark.z);
+          float size=uSparkCount==1?1.:mix(.17,.38,nearSide)+.91*mainStar;
+          float centre=1./(1.+dist/(.008*size+.24*pixel*pixel));
+          float brightness=spark.w*(uSparkCount==1?1.:mix(.17,1.18,max(nearSide,mainStar)));
+          cores+=mix(vec3(1.,.95,.82),vec3(1.,.67,.23),mainStar)*brightness*(2.75*centre*centre+.42*centre);
+          energy+=brightness*size/(1.+25.*dist/size);
+        }
+        vec3 light=vec3(0.);
+        if(uSourceCount>0){
+          mat3 toRoom=transpose(mat3(uRoomToView));
+          light=marbleLight(toRoom*(-vViewPosition-uRoomToView[3].xyz),toRoom*normal);
+        }
+        float glass=1.-uMatte;
+        outgoingLight*=mix(uNight?.29:.54,.105,step(.1,uLuminescence));
+        vec3 tint=mix(pigment,vec3(.15,.17,.22),step(.1,uLuminescence));
+        float spread=(uNight?4.8:3.1)/sqrt(max(1.,float(uSparkCount)*.38));
+        outgoingLight+=(tint*(.035+spread*energy+.26/(1.+6.*r2))*glass+cores)*smoothstep(.0,.52,facing);
+        // Light grazing the glass catches a thin arc on the lower rim.
+        outgoingLight+=mix(pigment,vec3(1.),.16)*halo*glass*(.15+.48*lowerLight);
+        outgoingLight+=(.038+.065*pigment)*light/(1.+.22*light);
+        if(uPerfect>.5){
+          vec3 heart=uSparks[0].xyz;
+          float dHeart=length(axis-heart.xy+viewDir.xy*heart.z);
+          outgoingLight=mix(outgoingLight,vec3(1.,.68,.16),1.-smoothstep(.055,.18,dHeart));
+        }
+      }
+      // Perfect marbles carry a broader second layer of light.
+      float core = pow(facing, uNight ? 78. : 24.) * uPerfect;
       float coreHalo = pow(facing, 8.0) * uPerfect;
       outgoingLight = mix(outgoingLight, vec3(1.0, 0.98, 0.94), coreHalo * 0.2366);
       outgoingLight = mix(outgoingLight, vec3(1.0, 0.94, 0.78), core * 0.44616);
@@ -188,6 +237,7 @@ export function createMarbleMaterial(
       transmission *= 1.0 - matcapColor.a;
       transmission *= 1.0 - uCelebration * .8;
       transmission *= 1.0 - uMatte * 0.45;
+      if(uSparkCount>0) transmission *= 1.-smoothstep(.68,.96,facing);
       // Facing squared approaches zero almost linearly at a sphere's edge.
       // Feather only the last partial pixel, even as resolution adapts.
       float rim=facing*facing;

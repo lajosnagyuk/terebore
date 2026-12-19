@@ -1,6 +1,22 @@
+import { notes, PileMusic, type MusicalMarble } from "./pile-music";
+import { campfire } from "./campfire";
 export type Surface =
   "floor" | "left" | "right" | "pane" | "rail" | "felt" | "glass";
-const notes = [261.63, 293.66, 329.63, 392, 440, 523.25, 196];
+
+// Register, overtone ratio, ringing time and overtone strength.
+const instruments: Record<string, number[]> = {
+  Nook: [1, 4, 0.92, 0.16],
+  Kitchen: [1, 2.73, 1.55, 0.23],
+  Courtyard: [1, 1.98, 0.78, 0.32],
+  Pavilion: [2, 1.51, 2.4, 0.21],
+  Workshop: [1, 3.76, 1.18, 0.31],
+  Starship: [1, 2.005, 2.55, 0.24],
+  Warship: [0.5, 2.37, 2.2, 0.32],
+  Midnight: [2, 2.01, 1.75, 0.13],
+  "Dark Forest": [0.5, 1.56, 1.38, 0.36],
+  Solarium: [1, 3.01, 1.75, 0.17],
+  "Christmas Eve": [2, 2.02, 1.8, 0.15],
+};
 // Pitch multiplier, upper partial, decay and brightness.
 const voices: Record<Surface, number[]> = {
   floor: [1, 4, 0.17, 0.14],
@@ -15,6 +31,37 @@ const voices: Record<Surface, number[]> = {
 export class GameAudio {
   constructor(private readonly mode: "playback" | "ambient" = "playback") {}
   muted = true;
+  room = "Nook";
+  energy = 0;
+  private readonly music = new PileMusic();
+  backing(active: boolean, balls: readonly MusicalMarble[]) {
+    if (!active || this.muted || this.context?.state !== "running") {
+      this.music.stop();
+      return;
+    }
+    const [register, partial, ring, brightness] = instruments[this.room];
+    this.music.play(
+      this.context,
+      balls,
+      this.energy,
+      (hz, volume, pan, delay) => {
+        this.tone(hz * register, volume, 0.62 * ring, pan, delay, 0.04);
+        this.tone(
+          hz * register * partial,
+          volume * brightness,
+          0.32 * ring,
+          pan,
+          delay,
+          0.014,
+        );
+      },
+    );
+  }
+  launch(color: number) {
+    this.tone(notes[color], 0.014, 0.16);
+    if (this.energy > 0)
+      this.tone(notes[color] * 0.25, 0.021 * this.energy, 0.24);
+  }
   private context?: AudioContext;
   private live = new Set<OscillatorNode>();
   setMuted(muted: boolean) {
@@ -48,11 +95,44 @@ export class GameAudio {
       // A later tap can retry if the browser denied access.
     }
   }
+  private fire?: AudioBufferSourceNode;
+  private fireSound?: AudioBuffer;
+  forest(active: boolean) {
+    if (!active || this.muted) {
+      this.fire?.stop();
+      this.fire?.disconnect();
+      this.fire = undefined;
+      return;
+    }
+    const ctx = this.context;
+    if (!ctx || ctx.state !== "running" || this.fire) return;
+    const fire = ctx.createBufferSource();
+    fire.buffer = this.fireSound ??= campfire(ctx);
+    fire.loop = true;
+    // The listener faces down -Z. Place the fire just behind the right shoulder.
+    const behind = ctx.createPanner();
+    behind.panningModel = "HRTF";
+    behind.positionX.value = 0.32;
+    behind.positionZ.value = 1;
+    fire.connect(behind).connect(ctx.destination);
+    fire.onended = () => behind.disconnect();
+    fire.start();
+    this.fire = fire;
+  }
   silence() {
+    this.forest(false);
+    this.music.stop();
     for (const voice of this.live) voice.stop();
     this.live.clear();
   }
-  tone(freq: number, volume = 0.035, duration = 0.15, pan = 0, delay = 0) {
+  tone(
+    freq: number,
+    volume = 0.035,
+    duration = 0.15,
+    pan = 0,
+    delay = 0,
+    attack = 0.004,
+  ) {
     if (this.muted || this.live.size >= 24) return;
     try {
       const ctx = (this.context ??= new AudioContext());
@@ -63,7 +143,7 @@ export class GameAudio {
       const stereo = pan && ctx.createStereoPanner?.();
       osc.frequency.value = freq;
       gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(volume, now + 0.004);
+      gain.gain.linearRampToValueAtTime(volume, now + attack);
       gain.gain.exponentialRampToValueAtTime(0.00001, now + duration);
       osc.connect(gain);
       if (stereo) {
@@ -91,15 +171,43 @@ export class GameAudio {
     pan = 0,
     immersion = 0,
     answer = false,
+    bells = false,
   ) {
     if (this.muted) return;
     const [pitch, partial, decay, brightness] = voices[surface];
-    const root = notes[color] * pitch;
-    this.tone(root, volume, decay * (1 + 0.36 * immersion), pan);
+    const [register, harmonic, ring, strength] = instruments[this.room];
+    const root = notes[color] * pitch * (bells ? 1 : register);
+    if (bells) {
+      // Keep the surface pitch underneath a short pair of sleigh-bell partials.
+      const bell = notes[color] * 2;
+      this.tone(root, volume * 0.81, decay, pan);
+      this.tone(bell, volume * 0.45, 0.46, pan);
+      this.tone(bell * 2.02, volume * 0.15, 0.27, pan, 0.013);
+      if (speed > 2 || answer)
+        this.tone(bell * 1.5, volume * 0.25, 0.37, pan * 0.65, 0.082);
+      return;
+    }
+    this.tone(root, volume, decay * ring * (1 + 0.36 * immersion), pan);
     if (immersion > 0.01)
       this.tone(notes[color] * 0.5, volume * 0.29 * immersion, 0.44, pan);
     if (answer) this.tone(notes[color] * 1.5, volume * 0.37, 0.62, pan * 0.5);
-    this.tone(root * partial, volume * brightness, decay * 0.47, pan);
+    this.tone(
+      root * (partial * 0.24 + harmonic * 0.76),
+      volume * (brightness + strength) * 0.5,
+      decay * ring * 0.47,
+      pan,
+    );
+    if (
+      this.energy > 0.18 &&
+      (surface === "left" || surface === "right" || surface === "pane")
+    )
+      this.tone(
+        notes[color] * 1.5,
+        volume * 0.34 * this.energy,
+        0.48,
+        -pan,
+        0.135,
+      );
     this.tone(
       root * 2,
       volume * Math.min(0.18, speed * 0.024),
@@ -135,10 +243,16 @@ export class GameAudio {
       this.tone(root * 2, 0.012, 2.4, 0, 0.44);
     }
   }
-  resolve(color: number, chain: number, corner: boolean) {
+  resolve(color: number, chain: number, corner: boolean, families: number[]) {
+    if (families.length > 1)
+      families.forEach((family, i) =>
+        this.tone(notes[family] * 2, 0.012, 0.6, 0, 0.09 * (i + 1)),
+      );
     const root = notes[color] * (chain > 1 ? 2 : 1);
     this.tone(root, 0.028, 0.7);
     this.tone(root * 1.5, 0.017, 0.55);
+    if (chain > 1 || this.energy > 0.3)
+      this.tone(root * 1.25, 0.009, 0.86, 0.16, 0.075);
     if (corner) this.tone(root * 0.5, 0.032, 1.1);
   }
 }

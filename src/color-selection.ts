@@ -1,5 +1,16 @@
-import { primaryColorCount, lightColor, clayColor } from "./palette";
+import {
+  lightCount,
+  palette,
+  primaryColorCount,
+  lightColor,
+  clayColor,
+} from "./palette";
 
+export type Piece = Readonly<{
+  color: number;
+  perfect: boolean;
+  lights: number;
+}>;
 const drawSlots = primaryColorCount * 8 + 2;
 
 /** Clay keeps one slot; growing Light odds take slots only from primary colours. */
@@ -22,6 +33,13 @@ export function chooseNextColor(
 export class ColorDraw {
   private lightSteps = 1;
   private perfectSteps = Array<number>(primaryColorCount).fill(1);
+  capture(color: number, perfect = false): Piece {
+    const lights = lightCount(
+      perfect ? "perfect" : (palette[color].finish ?? "normal"),
+      this.perfectSteps[color] ?? 0,
+    );
+    return { color, perfect, lights };
+  }
   get perfectChances() {
     return this.perfectSteps.map((steps) => steps / 6);
   }
@@ -55,7 +73,8 @@ export class ColorDraw {
     const color = this.next(pile, random);
     const perfect =
       color < primaryColorCount && random() < this.perfectSteps[color] / 6;
+    const piece = this.capture(color, perfect);
     if (perfect) this.perfectSteps[color] = 1;
-    return { color, perfect };
+    return piece;
   }
 }

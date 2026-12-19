@@ -17,8 +17,17 @@
     </div>
     <div class="scoreboard">
       <div>
-        <div class="eyebrow">Score</div>
-        <div class="score" id="score">0</div>
+        <button
+          id="score-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="last-clear"
+          title="Last score breakdown"
+        >
+          <span class="eyebrow">Score</span>
+          <span class="score" id="score">0</span>
+        </button>
+        <div id="last-clear" hidden>Clear a group to see its score here.</div>
       </div>
       <div class="best">
         <div class="eyebrow">Best</div>
@@ -77,9 +86,10 @@
   </div>
   <div class="bottom">
     <div class="pocket">
-      <div class="pocket-ball"></div>
+      <div class="miniature pocket-ball" role="img"></div>
+      <div class="miniature" id="following" role="img"></div>
       <div>
-        <div class="eyebrow">Next</div>
+        <div class="eyebrow">Next · Then</div>
         <div class="pocket-text" id="next-name">Cherry blossom</div>
       </div>
     </div>
@@ -94,14 +104,19 @@
   <p>
     Aim at the table or a wall. The dots show the first few bounces. Click to
     throw, or drag and release on a touchscreen. Wait for the next marble to
-    grow to full size.
+    grow to full size. The larger preview comes next, followed by the smaller
+    one.
   </p>
   <details>
     <summary>Scoring</summary>
     <p>
-      Each marble earns 10 points. Larger groups and chain reactions earn
-      bonuses. Bank a match off a wall for 15 extra points. Empty the triangle
-      for 25, even if marbles remain outside the rail.
+      Each marble starts at 10 points. Each light after the first adds 2. Each
+      marble keeps its lights from the moment it appears in the preview. Clay is
+      worth 10, Light 18 and Perfect 22. Tap the score for your last breakdown.
+    </p>
+    <p>
+      Earn 5 per marble beyond three, 15 for a bank and 10 per chain step. Each
+      Perfect adds half that subtotal. Emptying the triangle adds 25 afterwards.
     </p>
   </details>
   <details>
@@ -121,9 +136,24 @@
     <p>
       Each match raises the chance of Light and of a Perfect in the matched
       colour. Watch the white and coloured lines under the logo brighten. Each
-      chance resets when that marble appears in Next.
+      chance resets when that marble enters the preview. Higher charge gives
+      newly drawn ordinary marbles more lights. Marbles already in play keep
+      theirs. A Perfect has six lights around a golden centre.
     </p>
   </details>
+  <label class="feel-toggle"
+    ><input
+      type="checkbox"
+      id="backing"
+      checked
+      aria-describedby="music-note"
+    />Pile music</label
+  >
+  <p id="music-note">
+    Turn sound on to hear settled marbles hum. Listen from left to right. Stacks
+    sing higher, and gaps leave rests. Throw in rhythm to bring the next marble
+    forward sooner, or take your time. Both score the same.
+  </p>
   <label class="feel-toggle"
     ><input type="checkbox" id="lively" aria-describedby="feel-note" checked />
     Lively marbles</label

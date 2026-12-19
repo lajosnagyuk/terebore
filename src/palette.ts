@@ -1,6 +1,18 @@
 export const primaryColorCount = 5;
 export const lightColor = 5;
 export const clayColor = 6;
+export function lightCount(finish: BallFinish, steps: number) {
+  switch (finish) {
+    case "perfect":
+      return 7;
+    case "light":
+      return 5;
+    case "clay":
+      return 0;
+    default:
+      return steps;
+  }
+}
 export type BallFinish = "normal" | "light" | "clay" | "perfect";
 // Five primary families and two rare playtest pieces.
 export const palette: {

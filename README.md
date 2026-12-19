@@ -10,14 +10,22 @@ Two rare playtest colours join the five primary colours: **Light** is a softly l
 
 Point at the floor or either wall to aim, then click to throw. On a touchscreen, drag to aim above your finger and release. A small ring keeps the target visible. Throw strength is chosen automatically.
 
-The fading dots suggest a few possible bounces. They stop near the wooden rail or pile, leaving the outcome to your throw. The marble in the corner marked Next is the one coming up. The first-throw instructions fade once you play. When the held marble returns to full size, you can throw again.
+The fading dots suggest a few possible bounces. They stop near the wooden rail or pile, leaving the outcome to your throw. The larger preview shows the next marble and the smaller one shows the marble after that. The first-throw instructions fade once you play. When the held marble returns to full size, you can throw again.
 
 - **Mouse:** point to aim, click to throw.
 - **Touch:** drag to aim, release to throw.
 - **Keyboard:** arrow keys to aim, Space to throw, Escape to cancel aiming.
 - **Sound:** enable the speaker to hear each colour play a note. Try banking the same colour off opposite walls to hear the difference.
 
-Each matched ball earns 10 points, with bonuses for larger groups, wall-assisted matches, and chain reactions. Clearing the inside triangle earns 25 extra points; balls outside the rail do not count against it. Your personal best is saved in your browser when local storage is available. Reset starts a fresh round without clearing that best score.
+Each matched marble earns 10 points plus 2 for each light after the first. Ordinary marbles carry one to five lights, so they earn 10 to 18 points each. At six steps the next draw of that colour is guaranteed to be Perfect. Clay earns 10, Light earns 18 and a Perfect earns 22 before its multiplier. Each marble keeps the lights it had when drawn into the preview. Matches and Perfect draws change the charge for future draws only. A match earns 5 extra points per marble beyond three, 15 for a bank and 10 per chain step. Each Perfect adds half the subtotal, rounded once after combining the multipliers. Clearing the inside triangle adds 25 afterwards, even with marbles outside the rail.
+
+The score updates as the marbles clear. The lights drift up to the total while a short number appears above the pile. Tap the score to see the latest breakdown. Reduced motion keeps the number still and skips the travelling lights.
+
+Your personal best is saved in your browser when local storage is available. Reset starts a fresh round without clearing that best score.
+
+Turn on sound to play along with the pile. Settled colours form a quiet chord. An eight-step phrase reads the corner from left to right, leaving gaps silent. Taller stacks sing an octave higher, and marbles with more lights have more influence over which note sounds. Spread the pile towards the wooden rail to quicken the pulse. Each room has its own instrument. Switch off Pile music in How to play to keep just the game sounds.
+
+A run of quick throws shortens the hand refill from about 830 ms to 500 ms over ten throws. Long rolls can take more time. Pause for a few seconds to return to the original pace. Tempo and pile size carry no score bonus.
 
 A fast throw leaves a short wash of colour. Clearing the corner briefly brightens the room. The system reduced-motion preference turns off these effects and holds the daylight steady.
 
@@ -33,7 +41,7 @@ A slow marble can give a close neighbour of its own colour a gentle tug as it se
 
 ## Views
 
-Nook is the default. The table meets a casement window on the left and plaster on the right. The window and the glazed cupboard doors sit flush with their respective collision planes. Aim high to hear the glass ring. Kitchen tucks the worktop under painted cupboards, between a casement and a tiled splashback. The selector below the title changes the view without resetting a game. Courtyard opens over the bay. Solarium frames the village in one arch, Pavilion looks out through two, and Workshop puts the board beside a model ship. Starship has round observation ports overlooking a ringed planet. Warship has wide copper-framed windows over a gas giant. Use `?room=nook`, `?room=kitchen`, `?room=solarium`, `?room=courtyard`, `?room=pavilion`, `?room=workshop`, `?room=starship` or `?room=warship` to open a particular view.
+Nook is the default. The table meets a casement window on the left and plaster on the right. The window and the glazed cupboard doors sit flush with their respective collision planes. Aim high to hear the glass ring. Kitchen tucks the worktop under painted cupboards, between a casement and a tiled splashback. The selector below the title changes the view without resetting a game. Courtyard opens over the bay. Solarium frames the village in one arch, Pavilion looks out through two, and Workshop puts the board beside a model ship. Starship has round observation ports overlooking a ringed planet. Warship has wide copper-framed windows over a gas giant. Midnight takes the game outside, under strings of warm bulbs in a moonlit garden. Christmas Eve puts the marbles under pine boughs between wrapped parcels, with bell tones on impacts. Dark Forest sits among the roots of a tree. With sound on, a campfire crackles behind you. Use `?room=nook`, `?room=kitchen`, `?room=solarium`, `?room=courtyard`, `?room=pavilion`, `?room=workshop`, `?room=starship`, `?room=warship`, `?room=midnight`, `?room=eve` or `?room=forest` to open a particular view.
 
 Glass sits on the bank planes. Courtyard has a windbreak above its flowerpots. In Workshop the boat sits behind the glass of a display case, opposite a porthole. The opening dimensions guide the wall cutouts, window meshes and choice of impact sound. The incline, scoring and shot physics stay the same in every room.
 
@@ -86,7 +94,7 @@ Terebore uses TypeScript, Three.js, and cannon-es. Procedural geometry, glass an
 
 See [Development notes](docs/development.md) for browser checks, performance measurements, and the code layout.
 
-Each primary colour also has a **Perfect** variant with a diffuse warm-white inner glow. Perfects match the same colour normally. Each Perfect in a group adds 50% of the match score (one: 1.5×, two: 2×, three: 2.5×), rounded to the nearest whole point. The clear-triangle bonus is added afterwards. Light and Clay have no Perfect variants.
+Each primary colour also has a **Perfect** variant with six orbiting lights around a golden centre. Perfects match the same colour normally. Each Perfect in a group adds 50% of the match score (one: 1.5×, two: 2×, three: 2.5×), rounded to the nearest whole point. The clear-triangle bonus is added afterwards. Light and Clay have no Perfect variants.
 
 At base, one in six draws of a primary family is Perfect: one Perfect for every five ordinary balls. Each completed match containing that colour adds another one-sixth to its Perfect chance, capped at certainty. A colour gains only one step per match, even in large groups; a Light-assisted match can advance multiple colours. Drawing a Perfect resets only its colour, and a new round resets everything. The five segments beneath the logo brighten with the corresponding chances; the soft white underline tracks Light. All indicators are unlit at base.
 

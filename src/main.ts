@@ -1,13 +1,16 @@
+import { CaptiveLights } from "./captive-lights";
 import { MarbleFeel, Journey, almost, release, personality } from "./feel";
-import { glassContact } from "./interiors";
-import { setupViews, setting, keySide } from "./views";
+import { glassContact, rooms } from "./interiors";
+import { lampPulse } from "./garden";
+import { setupViews, setting, keySide, night } from "./views";
 import { Immersion, BouncePhrase } from "./resonance";
 import { Flight } from "./flight";
 import { PlayAreaSolver } from "./play-area-solver";
 import { createCollisionMaterials } from "./collision-materials";
-import { ColorDraw } from "./color-selection";
+import { ColorDraw, type Piece } from "./color-selection";
 import { insideTriangle, clearsTriangle, clearCornerPoints } from "./play-area";
 import { ScoreToken } from "./score-token";
+import { lighting, updateLights } from "./marble-light";
 import { ContactShadows } from "./contact-shadows";
 import { GameAudio } from "./audio";
 import { mountUI, $, icons, svg } from "./ui";
@@ -28,7 +31,13 @@ import {
   roomMaterial,
   roomOutline,
 } from "./room-art";
-import { throwReadiness, clearScore, nextChain } from "./cadence";
+import {
+  Rhythm,
+  throwReadiness,
+  clearScore,
+  extraLightPoints,
+  nextChain,
+} from "./cadence";
 import { palette, lightColor } from "./palette";
 import { pickTarget, solveThrow, ThrowPreview, type AimTarget } from "./aiming";
 import {
@@ -155,20 +164,23 @@ tray.receiveShadow = true;
 room.add(tray);
 const radius = 0.36,
   geometry = new THREE.SphereGeometry(radius, 32, 20);
-function marbleMaterial(color: number, perfect = false) {
+function marbleMaterial(piece: Piece, sparks?: CaptiveLights) {
+  const variant = Math.random();
+  const finish = piece.perfect
+    ? "perfect"
+    : (palette[piece.color].finish ?? "normal");
   return createMarbleMaterial(
-    palette[color].color,
-    Math.random(),
-    perfect ? "perfect" : palette[color].finish,
+    palette[piece.color].color,
+    variant,
+    finish,
+    sparks ?? new CaptiveLights(finish, variant * 2 * Math.PI, piece.lights),
   );
 }
 
 const contacts = new ContactShadows(room, radius);
-type Ball = {
+type Ball = Piece & {
   body: CANNON.Body;
   mesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshMatcapMaterial>;
-  color: number;
-  perfect: boolean;
   born: number;
   impact: number;
   squash: number;
@@ -184,10 +196,11 @@ let balls: Ball[] = [];
 let elapsed = 0,
   lastThrow = -10;
 const colorDraw = new ColorDraw();
-let current = 0,
-  next = 1;
-let currentPerfect = false,
-  nextPerfect = false;
+const lightVelocity = new THREE.Vector3();
+const roomVelocityToView = new THREE.Matrix3();
+let current = colorDraw.capture(0),
+  next = colorDraw.capture(1),
+  following = colorDraw.capture(3);
 let aim = 0,
   power = 0.5;
 let target: AimTarget = {
@@ -216,7 +229,7 @@ const handCamera = new THREE.PerspectiveCamera(
 handCamera.position.z = 5;
 const hand = new THREE.Mesh(
   new THREE.SphereGeometry(radius, 64, 40),
-  marbleMaterial(0),
+  marbleMaterial(current),
 );
 handScene.add(hand);
 const chanceSegments = Array.from(
@@ -247,16 +260,42 @@ function updateChanceLights() {
 }
 function updateHand() {
   hand.material.dispose();
-  hand.material = marbleMaterial(current, currentPerfect);
-  const p = palette[next];
-  $(".pocket-ball").dataset.finish = nextPerfect
-    ? "perfect"
-    : (p.finish ?? "normal");
-  $(".pocket-ball").style.setProperty("--ball", p.color);
-  $(".pocket-ball").style.setProperty("--dark", p.dark);
-  $("#next-name").textContent = nextPerfect ? `Perfect ${p.name}` : p.name;
+  hand.material = marbleMaterial(current);
+  $("#next-name").textContent = previewPiece($(".pocket-ball"), next);
+  const later = $("#following");
+  const name = previewPiece(later, following);
+  later.setAttribute(
+    "aria-label",
+    `Then ${name}, ${later.getAttribute("aria-label")}`,
+  );
   updateChanceLights();
 }
+function previewPiece(pocket: HTMLElement, piece: Piece) {
+  const p = palette[piece.color];
+  pocket.dataset.finish = piece.perfect ? "perfect" : (p.finish ?? "normal");
+  pocket.style.setProperty("--ball", p.color);
+  pocket.style.setProperty("--dark", p.dark);
+
+  const nucleus =
+    piece.perfect || piece.color === lightColor || piece.lights === 1;
+  const satellites = piece.lights - Number(nucleus);
+  pocket.replaceChildren(
+    ...Array.from({ length: piece.lights }, (_, i) => {
+      const dot = document.createElement("i");
+      const angle = (2 * Math.PI * i) / Math.max(1, satellites);
+      const r = nucleus && i === 0 ? 0 : 23;
+      dot.style.left = 50 + r * Math.sin(angle) + "%";
+      dot.style.top = 50 + r * Math.cos(angle) + "%";
+      return dot;
+    }),
+  );
+  pocket.setAttribute(
+    "aria-label",
+    piece.lights === 1 ? "1 light" : piece.lights + " lights",
+  );
+  return piece.perfect ? `Perfect ${p.name}` : p.name;
+}
+const physicsStep = 1 / 90;
 let lastSound = 0,
   lastKiss = -10,
   lastRattle = -10,
@@ -268,7 +307,12 @@ function impactSurface(other: CANNON.Body, position: CANNON.Vec3) {
   if (wallBodies.has(other.id)) return other === leftWall ? "left" : "right";
   return "rail";
 }
-function addBall(color: number, position: THREE.Vector3, perfect = false) {
+function addBall(
+  piece: Piece,
+  position: THREE.Vector3,
+  sparks?: CaptiveLights,
+) {
+  const { color, perfect } = piece;
   const body = new CANNON.Body({
     mass: 1,
     shape: new CANNON.Sphere(radius),
@@ -282,7 +326,7 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
   body.position.set(position.x, position.y, position.z);
   body.updateAABB();
   world.addBody(body);
-  const mesh = new THREE.Mesh(geometry, marbleMaterial(color, perfect));
+  const mesh = new THREE.Mesh(geometry, marbleMaterial(piece, sparks));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.position.copy(position);
@@ -290,8 +334,7 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
   const ball = {
     body,
     mesh,
-    color,
-    perfect,
+    ...piece,
     born: elapsed,
     impact: -10,
     squash: 0.025,
@@ -364,10 +407,16 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
           }
         }
       }
-      if (impact > 0.6 && elapsed - lastSound > 0.07) {
+      // A slow frame may contain several physics ticks. Keep bounce intervals
+      // independent of the time the renderer takes to present that frame.
+      const impactTime = world.stepnumber * physicsStep;
+      if (impact > 0.6 && impactTime - lastSound > 0.07) {
         const volume = Math.min(0.045, impact * 0.007);
         const now = performance.now() / 1000;
-        const answer = ball.launched && !ball.reachedPile && phrase.strike(now);
+        const answer =
+          ball.launched &&
+          !ball.reachedPile &&
+          phrase.strike(impactTime / gameplaySpeed);
         audio.impact(
           impact,
           color,
@@ -378,6 +427,7 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
           pan,
           immersion.level(now),
           answer,
+          rooms[setting.value].slug === "eve",
         );
         if (
           feel.enabled &&
@@ -385,7 +435,7 @@ function addBall(color: number, position: THREE.Vector3, perfect = false) {
         ) {
           audio.bodyNote(color, volume, pan, balls.length === 1);
         }
-        lastSound = elapsed;
+        lastSound = impactTime;
       }
     },
   );
@@ -411,7 +461,8 @@ function seed() {
     [-1.05, -1.75, 1],
     [-1.77, -1.01, 0],
   ];
-  for (const [x, z, c] of positions) addBall(c, new THREE.Vector3(x, 0.38, z));
+  for (const [x, z, c] of positions)
+    addBall(colorDraw.capture(c), new THREE.Vector3(x, 0.38, z));
 }
 function chooseColor() {
   return colorDraw.piece(balls.map((ball) => ball.color));
@@ -421,22 +472,37 @@ function trajectory() {
 }
 let activeThrow: Ball | null = null;
 let readySince = -10;
-function readyToThrow() {
+const rhythm = new Rhythm();
+let buffered:
+  { shot: ReturnType<typeof trajectory>; until: number } | undefined;
+function readyToThrow(ahead = 0) {
   return (
     !activeThrow ||
     throwReadiness(
-      elapsed - lastThrow,
+      elapsed - lastThrow + ahead,
       activeThrow.reachedPile,
       activeThrow.body.velocity.length(),
+      rhythm.interval,
     )
   );
 }
 const immersion = new Immersion();
 function throwBall() {
-  if (!readyToThrow() || dialogOpen() || !hasTarget) return;
+  if (dialogOpen() || !hasTarget) return;
   audio.unlock();
-  const { origin, velocity } = trajectory();
-  const b = addBall(current, origin, currentPerfect);
+  if (!readyToThrow()) {
+    if (!buffered && readyToThrow(0.08 * gameplaySpeed))
+      buffered = { shot: trajectory(), until: performance.now() + 105 };
+    return;
+  }
+  launch(trajectory());
+}
+function launch({ origin, velocity }: ReturnType<typeof trajectory>) {
+  buffered = undefined;
+  const now = performance.now() / 1000;
+  rhythm.strike(now);
+  audio.energy = rhythm.level(now);
+  const b = addBall(current, origin, hand.material.userData.sparks);
   b.launched = true;
   if (feel.enabled) b.pullUntil = world.time + 2.5;
 
@@ -448,13 +514,11 @@ function throwBall() {
   lastThrow = elapsed;
   document.body.classList.add("playing");
   current = next;
-  currentPerfect = nextPerfect;
-  const piece = chooseColor();
-  next = piece.color;
-  nextPerfect = piece.perfect;
+  next = following;
+  following = chooseColor();
   updateHand();
   immersion.attend(performance.now() / 1000);
-  audio.tone(330, 0.018, 0.15);
+  audio.launch(b.color);
   aimDirty = true;
 }
 const dotGeometry = new THREE.SphereGeometry(0.052, 12, 8);
@@ -538,7 +602,7 @@ function refreshAim() {
   const points = preview.trace(
     target,
     balls.map((b) => b.body),
-    feel.enabled ? personality(current, currentPerfect) : undefined,
+    feel.enabled ? personality(current.color, current.perfect) : undefined,
   );
   dots.count = points.length;
   points.forEach((point, i) => {
@@ -704,19 +768,35 @@ function clearGroup(matched: Ball[], originatingShot: number) {
       .map((ball) => ball.body.position),
   );
   const perfects = matched.filter((ball) => ball.perfect).length;
-  const matchPoints = clearScore(matched.length, banked, chain, perfects);
+  const lightBonus = matched.reduce(
+    (sum, b) => sum + extraLightPoints(b.lights),
+    0,
+  );
+  const matchPoints = clearScore(
+    matched.length,
+    banked,
+    chain,
+    perfects,
+    lightBonus,
+  );
   const points = matchPoints + (clearedCorner ? clearCornerPoints : 0);
 
   score += points;
   $("#score").textContent = String(score);
   if (!reduced.matches) {
-    $("#score").animate(
-      [
-        { transform: "scale(1)" },
-        { transform: "scale(1.16)" },
-        { transform: "scale(1)" },
-      ],
-      { duration: 280 },
+    scoreToken.release(
+      matched.map((ball) => {
+        const point = room
+          .localToWorld(ball.mesh.position.clone())
+          .project(camera);
+        return {
+          x: point.x,
+          y: point.y,
+          color: ball.color,
+          count: ball.lights,
+          perfect: ball.perfect,
+        };
+      }),
     );
   }
   if (score > best) {
@@ -732,7 +812,9 @@ function clearGroup(matched: Ball[], originatingShot: number) {
   // Removing supports must wake the pile so suspended marbles fall.
   for (const remaining of balls) remaining.body.wakeUp();
   if (clearedCorner) sunriseAt = elapsed;
-  audio.resolve(matched[0].color, chain, clearedCorner);
+  const families = new Set(matched.map((ball) => ball.color));
+  families.delete(lightColor);
+  audio.resolve(matched[0].color, chain, clearedCorner, [...families]);
   if (feel.enabled) {
     const sweep = balls.length === 0;
     if (sweep) {
@@ -761,7 +843,9 @@ function clearGroup(matched: Ball[], originatingShot: number) {
       colors: matched.map((ball) => ball.color),
       lights: matched.filter((ball) => ball.color === lightColor).length,
       perfects,
-      perfectBonus: matchPoints - clearScore(matched.length, banked, chain),
+      lightBonus,
+      perfectBonus:
+        matchPoints - clearScore(matched.length, banked, chain, 0, lightBonus),
       shot: originatingShot,
     },
   );
@@ -856,6 +940,7 @@ function aimFromPointer(e: PointerEvent) {
 
 surface.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || !e.isPrimary || drag || dialogOpen()) return;
+  buffered = undefined;
   lastPointerType = e.pointerType;
   surface.focus({ preventScroll: true });
   drag = { id: e.pointerId, width: innerWidth, height: innerHeight };
@@ -869,6 +954,7 @@ surface.addEventListener("pointermove", (e) => {
   if (e.pointerType === "mouse" || drag) aimFromPointer(e);
 });
 function cancelDrag() {
+  buffered = undefined;
   touchFeedback.classList.remove("visible");
   drag = null;
 
@@ -999,6 +1085,7 @@ $("#confirm-reset").onclick = () => {
   lastClear = -10;
   chain = 0;
   immersion.reset();
+  rhythm.reset();
   shotSerial = 0;
   lastClearShot = -1;
   activeThrow = null;
@@ -1009,11 +1096,12 @@ $("#confirm-reset").onclick = () => {
   }
   ripples = [];
   score = 0;
+  $("#last-clear").textContent = "Clear a group to see its score here.";
   $("#score").textContent = "0";
-  current = 0;
-  next = 1;
   colorDraw.reset();
-  currentPerfect = nextPerfect = false;
+  current = colorDraw.capture(0);
+  next = colorDraw.capture(1);
+  following = colorDraw.capture(3);
   aim = 0;
   power = 0.5;
   target = {
@@ -1035,6 +1123,7 @@ let handLift = 0;
 let handBaseScale = 0.38;
 let handAvailability = 1;
 function resize() {
+  buffered = undefined;
   if (drag) cancelDrag();
   scoreToken.dismiss();
   quality.resize(innerWidth, innerHeight, devicePixelRatio);
@@ -1104,6 +1193,7 @@ seed();
 updateHand();
 // Advance simulation time faster without adding energy to collisions.
 const gameplaySpeed = 1.38;
+const accompaniment = $<HTMLInputElement>("#backing");
 let previous = performance.now();
 const handLabel = $(".hand-label");
 
@@ -1121,6 +1211,9 @@ function frame(now: number) {
   previous = now;
   if (document.hidden) return;
   const paused = dialogOpen();
+  audio.forest(
+    !paused && !document.hidden && rooms[setting.value].slug === "forest",
+  );
   // The hand and room lighting change slowly on a settled board.
   // Exclude throttled frames from adaptive quality decisions.
   const asleep = balls.every((b) => b.body.sleepState === CANNON.Body.SLEEPING);
@@ -1149,16 +1242,22 @@ function frame(now: number) {
     renderer.setPixelRatio(quality.ratio);
   }
   const seconds = now / 1000;
-  const resonance = reduced.matches ? 0 : immersion.level(seconds);
+  audio.room = rooms[setting.value].name;
+  audio.energy = rhythm.level(seconds);
+  audio.backing(!paused && accompaniment.checked, balls);
+  const energy = reduced.matches ? 0 : audio.energy;
+  const resonance = reduced.matches
+    ? 0
+    : Math.min(1, immersion.level(seconds) + 0.42 * energy);
   if (!paused) {
     warmth.value = resonance * 0.68;
     elapsed += dt;
     // Let the room breathe after a sweep. A new throw immediately restores
     // normal ambient movement without skipping ahead in the scenery.
     const quiet = feel.enabled && balls.length === 0 && elapsed - sweepAt < 3.6;
-    if (!quiet) sceneryTime += dt;
+    if (!quiet) sceneryTime += dt * (1 + 0.42 * energy);
     if (asleep) world.time += dt;
-    else world.step(1 / 90, dt, 7);
+    else world.step(physicsStep, dt, 7);
     for (const celebration of matchLifecycle.takeReady(elapsed)) {
       clearGroup(
         balls.filter((b) => celebration.ids.includes(b.body.id)),
@@ -1237,6 +1336,10 @@ function frame(now: number) {
       ? Math.min(1, (elapsed - sunriseAt) / (sweepAt === sunriseAt ? 3.6 : 1.6))
       : 1;
   }
+  if (buffered) {
+    if (paused || drag || now > buffered.until) buffered = undefined;
+    else if (readyToThrow()) launch(buffered.shot);
+  }
   const ready = readyToThrow();
   // Leave the next aim visible without drawing over the shot in flight.
   dotMaterial.opacity = ready || drag ? 1 : 0.23;
@@ -1262,7 +1365,7 @@ function frame(now: number) {
     handEase;
   if (!paused && !reduced.matches) hand.rotation.y += dt * (drag ? 0.7 : 0.12);
   const reveal = THREE.MathUtils.clamp(
-    (elapsed - lastThrow - 0.06) / 0.22,
+    (elapsed - lastThrow - 0.06) / (0.22 - 0.08 * energy),
     0,
     1,
   );
@@ -1304,14 +1407,41 @@ function frame(now: number) {
       : 0,
   );
   guideBufferHeight.value = renderer.domElement.height;
-  contacts.update(balls, resonance, keySide.value < 0);
+  contacts.mesh.visible = !night.value;
+  lighting.uRoomToView.value.multiplyMatrices(
+    camera.matrixWorldInverse,
+    room.matrixWorld,
+  );
+  roomVelocityToView.setFromMatrix4(lighting.uRoomToView.value);
+  const step = paused ? 0 : dt;
+  for (const ball of balls) {
+    const v = ball.body.velocity;
+    lightVelocity.set(v.x, v.y, v.z).applyMatrix3(roomVelocityToView);
+    ball.mesh.material.userData.sparks.update(
+      elapsed,
+      step,
+      lightVelocity,
+      reduced.matches,
+    );
+  }
+  hand.material.userData.sparks.update(
+    elapsed,
+    step,
+    lightVelocity.set(0, 0, 0),
+    reduced.matches,
+  );
+  updateLights(balls, energy);
+  if (!night.value) contacts.update(balls, resonance, keySide.value < 0);
 
+  lampPulse.value =
+    energy * (0.55 + 0.45 * Math.cos(Math.max(0, elapsed - lastThrow) * 5));
   animateView(reduced.matches ? 0 : sceneryTime * 0.47);
   renderer.info.reset();
   renderer.autoClear = true;
   renderer.render(scene, camera);
   renderer.autoClear = false;
   renderer.clearDepth();
+  lighting.uSourceCount.value = 0;
   renderer.render(handScene, handCamera);
 }
 document.addEventListener("visibilitychange", () => {
@@ -1341,6 +1471,7 @@ if (import.meta.env.DEV)
       balls: balls.map((b) => ({
         color: b.color,
         perfect: b.perfect,
+        lights: b.lights,
         position: {
           x: b.body.position.x,
           y: b.body.position.y,
@@ -1353,16 +1484,25 @@ if (import.meta.env.DEV)
         mass: b.body.mass,
         clearing: b.clearingAt >= 0,
       })),
-      current,
-      next,
-      currentPerfect,
-      nextPerfect,
+      current: current.color,
+      next: next.color,
+      following,
+      currentPerfect: current.perfect,
+      nextPerfect: next.perfect,
+      currentLights: current.lights,
+      nextLights: next.lights,
       draw: {
         lightChance: colorDraw.lightChance,
         perfectChances: colorDraw.perfectChances,
       },
       elapsed,
-      cadence: { ready: readyToThrow(), age: elapsed - lastThrow },
+      cadence: {
+        ready: readyToThrow(),
+        age: elapsed - lastThrow,
+        interval: rhythm.interval,
+        shots: shotSerial,
+        energy: audio.energy,
+      },
       celebrations: matchLifecycle.size,
       palette: palette.map((p) => ({ name: p.name, color: p.color })),
       release: { position: throwOrigin.toArray() },

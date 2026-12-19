@@ -213,6 +213,7 @@ test("reduced motion leaves a readable stationary score token", async ({
   await openGame(page);
   await expect(page.locator("#score")).toHaveText("30");
   await expect(page.locator(".score-pop")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".released-light")).toHaveCount(0);
   const box = await page.locator(".score-pop").boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(12);
   expect(box.x + box.width).toBeLessThanOrEqual(900);
@@ -278,7 +279,8 @@ test("room outlines fade through successive shells instead of drawing over the p
     const read = () => {
       renderer.render(scene, camera);
       const pixels = new Uint8Array(4 * 4 * 4);
-      gl.readPixels(78, 78, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      // Sample the translucent shell above the opaque captive light.
+      gl.readPixels(78, 102, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       return pixels;
     };
     const result = [0, 1, 3].map((count) => {
@@ -313,7 +315,7 @@ for (const height of [640, 844]) {
     await matchingPile(page);
     await openGame(page);
     await expect(page.locator("#score")).toHaveText("30");
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(600);
     const token = await page.locator(".score-pop").boundingBox();
     for (const selector of [".hand-label", ".instructions", "header"]) {
       const other = await page.locator(selector).boundingBox();
@@ -382,7 +384,7 @@ for (const colors of [
   }) => {
     await matchingPile(page, "none", colors);
     await openGame(page);
-    await expect(page.locator("#score")).toHaveText("55");
+    await expect(page.locator("#score")).toHaveText("63");
     expect((await state(page)).balls).toHaveLength(0);
   });
 }
@@ -404,8 +406,14 @@ test("a completed match raises Light odds until it enters the pocket", async ({
   // This ticket is primary at base odds, but Light after one match.
   await page.evaluate(() => (Math.random = () => 0.94));
   await page.mouse.click(450, 440);
-  expect((await state(page)).next).toBe(5);
+  expect((await state(page)).following.color).toBe(5);
   expect((await state(page)).draw.lightChance).toBe(1 / 42);
+  await expect(page.locator("#following")).toHaveAttribute(
+    "aria-label",
+    /Then Light/,
+  );
+  await page.waitForFunction(() => window.__terebore.cadence.ready);
+  await page.mouse.click(450, 440);
   await expect(page.locator("#next-name")).toHaveText("Light");
   await reset(page);
   expect((await state(page)).draw.lightChance).toBe(1 / 42);
@@ -425,9 +433,9 @@ for (const count of [1, 2, 3]) {
     await expect(page.locator(".chance-lights i")).toHaveCount(5);
     await expect
       .poll(async () => (await state(page)).score)
-      .toBe(55 + count * 15);
+      .toBe([0, 88, 133, 190][count]);
     await expect(page.locator(".score-detail")).toContainText(
-      `${count} Perfect${count === 1 ? "" : "s"} +${count * 15}`,
+      `${count} Perfect${count === 1 ? "" : "s"} +${[0, 21, 54, 99][count]}`,
     );
     expect(
       await page
@@ -459,6 +467,12 @@ test("a Perfect moves from pocket to hand to pile with its identity intact", asy
   await page.evaluate(() => {
     Math.random = () => 0;
   });
+  await page.mouse.click(450, 440);
+  await expect(page.locator("#following")).toHaveAttribute(
+    "data-finish",
+    "perfect",
+  );
+  await page.waitForFunction(() => window.__terebore.cadence.ready);
   await page.mouse.click(450, 440);
   await expect(page.locator("#next-name")).toHaveText("Perfect Wild plum");
   await expect(page.locator(".pocket-ball")).toHaveAttribute(
@@ -493,9 +507,9 @@ test("Light clears two qualifying families together and counts itself once", asy
     [1, -1.06, 0.38, -1.78],
   ]);
   await openGame(page);
-  await expect(page.locator("#score")).toHaveText("85");
+  await expect(page.locator("#score")).toHaveText("93");
   await expect(page.locator(".score-detail")).toHaveText(
-    "5 cleared · Multi\nLight\nGroup +10 · Corner +25",
+    "5 cleared · Multi\nLight\nExtra lights +8 · Group +10 · Corner +25",
   );
   expect(
     await page
@@ -516,7 +530,7 @@ test("Light completes a pair without clearing the other colour touching it", asy
     [1, -1.06, 0.38, -1.78],
   ]);
   await openGame(page);
-  await expect(page.locator("#score")).toHaveText("30");
+  await expect(page.locator("#score")).toHaveText("38");
   expect((await state(page)).balls.map((ball) => ball.color)).toEqual([1]);
   expect((await state(page)).draw.perfectChances.slice(0, 2)).toEqual([
     2 / 6,
@@ -574,6 +588,9 @@ test("switching views leaves the same playable pile and hand", async ({
     "pavilion",
     "starship",
     "warship",
+    "midnight",
+    "eve",
+    "forest",
     "courtyard",
     "kitchen",
     "nook",
@@ -715,4 +732,183 @@ test("ambient audio opts into mixing only after a tap", async ({ page }) => {
   expect(await mode()).toBe("ambient");
   await sound.click();
   expect(await mode()).toBe("auto");
+});
+
+test("released lights travel to Score and its breakdown remains available", async ({
+  page,
+}) => {
+  await matchingPile(page, "none", [0, 0, 5]);
+  await openGame(page);
+  await expect(page.locator("#score")).toHaveText("63");
+  await expect(page.locator(".released-light")).toHaveCount(7);
+  await page.locator("#score").click();
+  await expect(page.locator("#last-clear")).toBeVisible();
+  await expect(page.locator("#last-clear")).toContainText("Extra lights +8");
+  await expect(page.locator(".released-light")).toHaveCount(0);
+  await expect(page.locator(".score-pop")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#last-clear")).toBeHidden();
+});
+
+test("the forest fire follows sound, room and pause controls", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.fires = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    const stop = AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.loop) window.fires++;
+      return start.apply(this, args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      if (this.loop) window.fires--;
+      return stop.apply(this, args);
+    };
+  });
+  await page.goto("/?room=forest");
+  await expect(page.locator("body")).toHaveAttribute("data-room", "forest");
+  const fires = () => page.evaluate(() => window.fires);
+  expect(await fires()).toBe(0);
+  await page.locator("#sound").click();
+  await expect.poll(fires).toBe(1);
+  await page.locator("#help").click();
+  await expect.poll(fires).toBe(0);
+  await page.locator("#close-help").click();
+  await expect.poll(fires).toBe(1);
+  await page.selectOption("#room", "eve");
+  await expect.poll(fires).toBe(0);
+  await page.selectOption("#room", "forest");
+  await expect.poll(fires).toBe(1);
+  await page.locator("#sound").click();
+  await expect.poll(fires).toBe(0);
+});
+
+test("Christmas Eve adds an answering bell on strong impacts", async ({
+  page,
+}) => {
+  await page.goto("/?room=eve");
+  await expect(page.locator("body")).toHaveAttribute("data-room", "eve");
+  await page.evaluate(async () => {
+    const { GameAudio } = await import("/src/audio.ts");
+    const impact = GameAudio.prototype.impact;
+    GameAudio.prototype.impact = function (...args) {
+      if (args[0] > 2) window.bells = args[7];
+      return impact.apply(this, args);
+    };
+  });
+  await page.locator("#sound").click();
+  await page.mouse.click(380, 180);
+  await expect.poll(() => page.evaluate(() => window.bells)).toBe(true);
+});
+
+test("a mixed-charge clear frees exactly the lights each marble kept", async ({
+  page,
+}) => {
+  await page.route("**/src/main.ts*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace(
+      /function seed\(\) \{[\s\S]*?\n\}\nfunction chooseColor/,
+      `function seed(){
+      const first=colorDraw.capture(0);
+      colorDraw.recordMatch([0]);
+      const second=colorDraw.capture(0);
+      const perfect=colorDraw.piece([0],()=>0);
+      [first,second,perfect].forEach((piece,i)=>addBall(piece,new THREE.Vector3(-2.5+.72*i,.38,-2.5)));
+    }
+function chooseColor`,
+    );
+    await route.fulfill({
+      response,
+      body: "/* test-only starting pile */\n" + body,
+    });
+  });
+  await openGame(page);
+  await expect(page.locator("#score")).toHaveText("91");
+  await expect(page.locator(".released-light")).toHaveCount(10);
+  await expect(page.locator("#last-clear")).toContainText("Extra lights +14");
+  const after = await state(page);
+  expect(after.currentLights).toBe(1);
+  expect(after.nextLights).toBe(1);
+  expect(after.draw.perfectChances[0]).toBe(2 / 6);
+});
+
+test("score breakdown toggles and dismisses without spending a marble", async ({
+  page,
+}) => {
+  await openGame(page);
+  const score = page.locator("#score"),
+    panel = page.locator("#last-clear");
+  await score.click();
+  await expect(panel).toBeVisible();
+  await page.locator("#score-toggle .eyebrow").click();
+  await expect(panel).toBeHidden();
+  await score.click();
+  await score.click();
+  await expect(panel).toBeHidden();
+  await score.click();
+  await panel.click();
+  await expect(panel).toBeVisible();
+  await page.mouse.click(450, 440);
+  await expect(panel).toBeHidden();
+  expect((await state(page)).balls).toHaveLength(8);
+  await page.mouse.click(450, 440);
+  expect((await state(page)).balls).toHaveLength(9);
+});
+
+test("touch dismisses the score breakdown without throwing", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    await openGame(page);
+    await page.locator("#score-toggle").tap();
+    await expect(page.locator("#last-clear")).toBeVisible();
+    await page.touchscreen.tap(180, 480);
+    await expect(page.locator("#last-clear")).toBeHidden();
+    expect((await state(page)).balls).toHaveLength(8);
+    await page.touchscreen.tap(180, 480);
+    expect((await state(page)).balls).toHaveLength(9);
+  } finally {
+    await page.close();
+  }
+});
+
+test("pile music follows sound and its independent switch", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start,
+      stop = OscillatorNode.prototype.stop;
+    const sustained = new Set();
+    window.pileVoices = () => sustained.size;
+    OscillatorNode.prototype.start = function (...args) {
+      if (!args.length) sustained.add(this);
+      return start.apply(this, args);
+    };
+    OscillatorNode.prototype.stop = function (...args) {
+      sustained.delete(this);
+      return stop.apply(this, args);
+    };
+  });
+  await openGame(page);
+  const voices = () => page.evaluate(() => window.pileVoices());
+  expect(await voices()).toBe(0);
+  await page.locator("#sound").click();
+  await expect.poll(voices).toBe(7);
+  await page.locator("#help").click();
+  await expect.poll(voices).toBe(0);
+  await page.locator("#backing").uncheck();
+  await page.locator("#close-help").click();
+  await page.waitForTimeout(250);
+  expect(await voices()).toBe(0);
+  await page.locator("#help").click();
+  await page.locator("#backing").check();
+  await page.locator("#close-help").click();
+  await expect.poll(voices).toBe(7);
+  await page.locator("#sound").click();
+  await expect.poll(voices).toBe(0);
 });

@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { throwReadiness, clearScore, nextChain } from "./cadence";
+import {
+  Rhythm,
+  throwReadiness,
+  clearScore,
+  nextChain,
+  extraLightPoints,
+} from "./cadence";
 test("rapid repeat clicks wait for a meaningful landing", () => {
   assert.equal(throwReadiness(0.3, true, 0), false);
   assert.equal(throwReadiness(1.2, false, 4), false);
@@ -27,4 +33,32 @@ test("Perfect bonuses add half of the match score per Perfect, with whole-point 
   assert.equal(clearScore(3, false, 1, 3), 75);
   assert.equal(clearScore(3, true, 1, 1), 68);
   assert.equal(clearScore(4, false, 2, 2), 110);
+});
+
+test("extra light value is multiplied with the match, even for wildcards", () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 6, 7].map(extraLightPoints),
+    [0, 0, 2, 4, 6, 8, 10, 12],
+  );
+  assert.equal(clearScore(3, false, 1, 0, 3 * extraLightPoints(6)), 60);
+  assert.equal(clearScore(3, false, 1, 1, extraLightPoints(7)), 63);
+});
+
+test("a steady run shortens recovery to half a second then relaxes", () => {
+  const rhythm = new Rhythm();
+  for (let i = 0; i < 12; i++) {
+    rhythm.strike(i * 0.95);
+    if (i === 0) assert.equal(rhythm.interval, 1.15);
+    if (i === 2) assert.equal(rhythm.interval, 0.99);
+    if (i === 5) assert.equal(rhythm.interval, 0.84);
+  }
+  assert.equal(rhythm.interval, 0.69);
+  assert.equal(throwReadiness(0.68, true, 0, rhythm.interval), false);
+  assert.equal(throwReadiness(0.69, true, 0, rhythm.interval), true);
+  assert.equal(throwReadiness(0.69, false, 5, rhythm.interval), false);
+  assert.equal(rhythm.level(14), 0);
+  rhythm.strike(14);
+  assert.equal(rhythm.interval, 1.15);
+  rhythm.reset();
+  assert.equal(rhythm.level(15), 0);
 });

@@ -1,4 +1,5 @@
-import { setting, breeze, viewShader } from "./views";
+import { lighting, lightShader } from "./marble-light";
+import { night, setting, breeze, viewShader } from "./views";
 import { leftCut, rightCut } from "./interiors";
 import * as THREE from "three";
 
@@ -10,6 +11,7 @@ export function roomMaterial(color: string, worldToRoom = new THREE.Matrix4()) {
   const material = new THREE.MeshBasicMaterial({ color, toneMapped: false });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
+      uNight: night,
       uSetting: setting,
       uBreeze: breeze,
       uLeftCut: leftCut,
@@ -25,8 +27,10 @@ export function roomMaterial(color: string, worldToRoom = new THREE.Matrix4()) {
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvRoomPosition=(uWorldToRoom*modelMatrix*vec4(transformed,1.0)).xyz; vRoomNormal=mat3(uWorldToRoom*modelMatrix)*normal;",
       );
+    Object.assign(shader.uniforms, lighting);
     shader.fragmentShader =
-      "uniform vec4 uLeftCut,uRightCut; uniform float uSetting,uBreeze;uniform float uDusk,uSunrise,uWarmth; varying vec3 vRoomPosition; varying vec3 vRoomNormal;\n" +
+      lightShader +
+      "uniform bool uNight;uniform vec4 uLeftCut,uRightCut; uniform float uSetting,uBreeze;uniform float uDusk,uSunrise,uWarmth; varying vec3 vRoomPosition; varying vec3 vRoomNormal;\n" +
       shader.fragmentShader.replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -45,7 +49,16 @@ export function roomMaterial(color: string, worldToRoom = new THREE.Matrix4()) {
      float windowLight = 1.-smoothstep(.7,4.5,abs(gap.x*.46+gap.z*.88-6.8));
      diffuseColor.rgb*=mix(vec3(.97,.95,.94),vec3(1.105,1.084,1.04),windowLight);
    }
+   bool gardenSky=false;
    ${viewShader}
+   if(!uNight){
+     // Cool the shaded surfaces while keeping the daylight near windows.
+     diffuseColor.rgb*=mix(vec3(.57,.59,.68),vec3(.88,.86,.84),smoothstep(0.,5.,gap.y));
+   }
+   if(!gardenSky && uSourceCount>0){
+     vec3 light=marbleLight(vRoomPosition,n)*(uNight?.082:.047);
+     diffuseColor.rgb+=light/(1.+light*1.5);
+   }
    // Contact at the skirting and a soft shadow cast by the retaining rail.
    if(n.y>.99 && abs(vRoomPosition.y)<.01){
      float rail=gap.x+gap.z-5.08;

@@ -1,7 +1,11 @@
+import { darkForest, forestShader } from "./dark-forest";
+import { christmasEve, eveShader } from "./christmas-eve";
+import { garden, gardenShader } from "./garden";
 import { orbit } from "./orbit";
 import { interior, rooms, leftCut, rightCut } from "./interiors";
 import * as THREE from "three";
 
+export const night = { value: false };
 export const setting = { value: 0 },
   breeze = { value: 0 },
   keySide = { value: 1 };
@@ -15,10 +19,13 @@ export function setupViews(
   const interiors = new Map<number, THREE.Group>();
   const voyages = new Map<number, ReturnType<typeof orbit>>();
   const landscapes = new Map<string, Promise<THREE.Texture>>();
-  for (const { name } of rooms)
-    select.add(new Option(name, name.toLowerCase()));
-  const requested = new URLSearchParams(location.search).get("room") ?? "nook";
-  select.value = rooms.some((r) => r.name.toLowerCase() === requested)
+  for (const { name, slug } of rooms)
+    select.add(new Option(name, slug ?? name.toLowerCase()));
+  const query = new URLSearchParams(location.search).get("room");
+  const requested = query === "festival" ? "midnight" : (query ?? "nook");
+  select.value = rooms.some(
+    (r) => (r.slug ?? r.name.toLowerCase()) === requested,
+  )
     ? requested
     : "nook";
   async function change() {
@@ -27,7 +34,7 @@ export function setupViews(
     try {
       if (!interiors.has(id)) {
         let texture: THREE.Texture | undefined;
-        if (id !== 0 && id !== 7) {
+        if (!rooms[id].night && id !== 0 && id !== 7) {
           if (!landscapes.has(path))
             landscapes.set(
               path,
@@ -39,7 +46,14 @@ export function setupViews(
           texture = await landscapes.get(path);
         }
         if (select.selectedIndex !== id || interiors.has(id)) return;
-        const model = interior(id, texture, breeze, renderer);
+        const model =
+          rooms[id].slug === "forest"
+            ? darkForest(breeze)
+            : rooms[id].slug === "eve"
+              ? christmasEve()
+              : rooms[id].night
+                ? garden(breeze)
+                : interior(id, texture, breeze, renderer);
         if (id === 0 || id === 7) {
           const voyage = orbit(id === 7, breeze, camera, room);
           voyages.set(id, voyage);
@@ -55,6 +69,7 @@ export function setupViews(
       leftCut.value.fromArray(rooms[id].left);
       rightCut.value.fromArray(rooms[id].right);
       setting.value = id;
+      night.value = !!rooms[id].night;
       keySide.value = id === 3 || id === 5 || id === 7 ? -1 : 1;
       document.body.style.setProperty("--light-side", String(keySide.value));
 
@@ -79,7 +94,7 @@ export function setupViews(
 
 // The opening dimensions are also used by the window meshes and impact sounds.
 export const viewShader = `
-if(uSetting==0.||uSetting==7.){
+${forestShader}else ${eveShader}else ${gardenShader}else if(uSetting==0.||uSetting==7.){
   if(vRoomPosition.y<=.001 && min(vRoomPosition.x,vRoomPosition.z)<-3.04)discard;
   bool copper=uSetting==7.;
   float y=gap.y,x=gap.x+gap.z;

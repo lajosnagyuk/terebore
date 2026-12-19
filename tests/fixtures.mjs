@@ -58,11 +58,11 @@ export async function matchingPile(
     const body = original.replace(
       /function seed\(\) \{[\s\S]*?\n\}\nfunction chooseColor/,
       `function seed() {
-      addBall(${colors[0]},new THREE.Vector3(-2.5,.38,-2.5),${perfects[0]});
-      addBall(${colors[1]},new THREE.Vector3(-1.78,.38,-2.5),${perfects[1]});
-      addBall(${colors[2]},new THREE.Vector3(-1.06,.38,-2.5),${perfects[2]});
-      ${extras.map(([color, x, y, z]) => `addBall(${color},new THREE.Vector3(${x},${y},${z}));`).join("\n")}
-      ${support === "none" ? "" : support === "outside" ? "addBall(1,new THREE.Vector3(1,.38,1));" : "addBall(1,new THREE.Vector3(-1.78,1.1,-2.5));"}
+      addBall(colorDraw.capture(${colors[0]},${perfects[0]}),new THREE.Vector3(-2.5,.38,-2.5));
+      addBall(colorDraw.capture(${colors[1]},${perfects[1]}),new THREE.Vector3(-1.78,.38,-2.5));
+      addBall(colorDraw.capture(${colors[2]},${perfects[2]}),new THREE.Vector3(-1.06,.38,-2.5));
+      ${extras.map(([color, x, y, z]) => `addBall(colorDraw.capture(${color}),new THREE.Vector3(${x},${y},${z}));`).join("\n")}
+      ${support === "none" ? "" : support === "outside" ? "addBall(colorDraw.capture(1),new THREE.Vector3(1,.38,1));" : "addBall(colorDraw.capture(1),new THREE.Vector3(-1.78,1.1,-2.5));"}
     }\nfunction chooseColor`,
     );
     expect(body).not.toBe(original);

@@ -21,6 +21,21 @@ export const rooms = [
   { name: "Kitchen", left: blank, right: blank },
   { name: "Nook", left: blank, right: blank },
   { name: "Warship", left: viewport, right: viewport },
+  { name: "Midnight", left: blank, right: blank, night: true },
+  {
+    name: "Christmas Eve",
+    slug: "eve",
+    left: blank,
+    right: blank,
+    night: true,
+  },
+  {
+    name: "Dark Forest",
+    slug: "forest",
+    night: true,
+    left: blank,
+    right: blank,
+  },
 ];
 export const leftCut = { value: new T.Vector4() },
   rightCut = { value: new T.Vector4() };

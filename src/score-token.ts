@@ -6,6 +6,7 @@ interface ClearDetails {
   colors?: readonly number[];
   perfects?: number;
   perfectBonus?: number;
+  lightBonus?: number;
   lights?: number;
   shot?: number;
 }
@@ -21,6 +22,7 @@ interface Burst {
   colors: Set<number>;
   perfects: number;
   perfectBonus: number;
+  lightBonus: number;
   lights: number;
   wallBonus: number;
   chainBonus: number;
@@ -46,7 +48,79 @@ export class ScoreToken {
     const index = this.bursts.indexOf(burst);
     if (index >= 0) this.bursts.splice(index, 1);
   }
+  private readonly sparks = new Set<HTMLElement>();
+  private pulse?: Animation;
+  release(
+    sources: readonly {
+      x: number;
+      y: number;
+      count: number;
+      color: number;
+      perfect: boolean;
+    }[],
+  ) {
+    const score = this.header.querySelector<HTMLElement>("#score")!;
+    const rect = score.getBoundingClientRect();
+    const endX = rect.left + rect.width / 2,
+      endY = rect.top + rect.height / 2;
+    let serial = 0;
+    for (const source of sources) {
+      const x = ((1 + source.x) * innerWidth) / 2,
+        y = ((1 - source.y) * innerHeight) / 2;
+      for (let i = 0; i < source.count; i++) {
+        const gold = source.perfect && i === 0;
+        const angle = serial++ * 2.4;
+        const mote = document.createElement("i");
+        mote.className = "released-light";
+        mote.setAttribute("aria-hidden", "true");
+        mote.style.color = gold ? "#ffb42c" : palette[source.color].color;
+        this.container.append(mote);
+        this.sparks.add(mote);
+        // Lift away from the glass, curl around the clear, then converge on Score.
+        const path = Array.from({ length: 25 }, (_, j) => {
+          const t = j / 24,
+            travel = t * t * (2 - t);
+          const arc = Math.sin(Math.PI * t);
+          const a = angle + t * 4;
+          const px = x + (endX - x) * travel + arc * (28 * Math.cos(a) - 12);
+          const py =
+            y +
+            (endY - y) * travel +
+            arc * (22 * Math.sin(a) - Math.min(94, y * 0.31));
+          const size = (gold ? 1.45 : 1) * (0.74 + 0.45 * arc);
+          return {
+            transform: `translate(${px}px,${py}px) scale(${size})`,
+            opacity: Math.min(1, t * 12, (1 - t) * 12),
+          };
+        });
+        const motion = mote.animate(path, {
+          duration: 1090,
+          delay: (serial % 9) * 24,
+          fill: "both",
+        });
+        motion.onfinish = () => {
+          mote.remove();
+          this.sparks.delete(mote);
+        };
+      }
+    }
+    this.pulse?.cancel();
+    this.pulse = score.animate(
+      [
+        { transform: "scale(1)" },
+        {
+          transform: "scale(1.1)",
+          textShadow: "0 0 6px #ffecac, 0 0 16px #f8ad49",
+        },
+        { transform: "scale(1)" },
+      ],
+      { delay: 935, duration: 520, easing: "ease-in-out" },
+    );
+  }
   dismiss() {
+    this.pulse?.cancel();
+    for (const mote of this.sparks) mote.remove();
+    this.sparks.clear();
     for (const burst of [...this.bursts]) this.remove(burst);
   }
   show(
@@ -88,6 +162,7 @@ export class ScoreToken {
         colors: new Set(),
         perfects: 0,
         perfectBonus: 0,
+        lightBonus: 0,
         lights: 0,
         wallBonus: 0,
         chainBonus: 0,
@@ -101,6 +176,7 @@ export class ScoreToken {
     burst.clears++;
     for (const color of details.colors ?? []) burst.colors.add(color);
     burst.perfects += details.perfects ?? 0;
+    burst.lightBonus += details.lightBonus ?? 0;
     burst.perfectBonus += details.perfectBonus ?? 0;
     burst.lights += details.lights ?? 0;
     burst.wallBonus += banked ? 15 : 0;
@@ -121,6 +197,7 @@ export class ScoreToken {
       );
     if (specials.length) lines.push(specials.join(" · "));
     const bonuses = [
+      burst.lightBonus ? `Extra lights +${burst.lightBonus}` : "",
       burst.groupBonus ? `Group +${burst.groupBonus}` : "",
       burst.wallBonus ? `Wall +${burst.wallBonus}` : "",
       burst.chainBonus ? `Chain +${burst.chainBonus}` : "",
@@ -128,7 +205,18 @@ export class ScoreToken {
     ].filter(Boolean);
     if (bonuses.length) lines.push(bonuses.join(" · "));
     burst.detail.textContent = lines.join("\n");
-    if (!fresh) return;
+    const summary = document.querySelector<HTMLElement>("#last-clear");
+    if (summary)
+      summary.textContent = [
+        `+${burst.points} points`,
+        `${burst.count} marbles × 10`,
+        ...bonuses,
+        ...specials.filter((s) => s !== "Light"),
+      ].join("\n");
+    if (!fresh) {
+      clearTimeout(burst.timer);
+      burst.motion?.cancel();
+    }
 
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const width = burst.element.offsetWidth;
@@ -151,7 +239,7 @@ export class ScoreToken {
       ceiling + height,
       bottom,
     );
-    const rise = Math.min(115, Math.max(0, y - height - ceiling - 48));
+    const rise = Math.min(36, Math.max(0, y - height - ceiling - 48));
     burst.element.style.left = `${x}px`;
     burst.element.style.top = `${y}px`;
     if (!reduced) {
@@ -179,10 +267,10 @@ export class ScoreToken {
           },
           { transform: pose(rise), opacity: 0, offset: 1 },
         ],
-        { duration: 3200, fill: "forwards" },
+        { duration: 1400, fill: "forwards" },
       );
     }
     const current = burst;
-    burst.timer = setTimeout(() => this.remove(current), 3200);
+    burst.timer = setTimeout(() => this.remove(current), 1800);
   }
 }

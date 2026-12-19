@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chooseNextColor } from "./color-selection";
+import { chooseNextColor, ColorDraw } from "./color-selection";
 import { lightColor, clayColor } from "./palette";
 test("rare pieces keep their weights even when the pile contains only specials", () => {
   let seed = 9876;
@@ -32,7 +32,6 @@ test("primary assistance never copies a rare piece from the pile", () => {
 });
 
 test("each match adds a Light step, and only drawing Light or resetting consumes it", async () => {
-  const { ColorDraw } = await import("./color-selection");
   const draw = new ColorDraw();
   assert.equal(draw.lightChance, 1 / 42);
   draw.recordMatch();
@@ -75,7 +74,6 @@ test("Light increases additively without changing the Clay interval", () => {
 });
 
 test("Perfect chances advance once per matched family and reset independently on draw", async () => {
-  const { ColorDraw } = await import("./color-selection");
   const draw = new ColorDraw();
   assert.deepEqual(draw.perfectChances, Array(5).fill(1 / 6));
   assert.deepEqual(draw.glow, { perfects: [0, 0, 0, 0, 0], light: 0 });
@@ -85,23 +83,23 @@ test("Perfect chances advance once per matched family and reset independently on
   const ordinary = [0, 0, 0.9];
   assert.deepEqual(
     draw.piece([], () => ordinary.shift()!),
-    { color: 0, perfect: false },
+    { color: 0, perfect: false, lights: 2 },
   );
   assert.equal(draw.perfectChances[0], 2 / 6);
   assert.deepEqual(
     draw.piece([], () => 0),
-    { color: 0, perfect: true },
+    { color: 0, perfect: true, lights: 7 },
   );
   assert.deepEqual(draw.perfectChances, [1 / 6, 2 / 6, 1 / 6, 1 / 6, 1 / 6]);
   assert.equal(draw.lightChance, 2 / 42);
   assert.deepEqual(
     draw.piece([], () => 0.95),
-    { color: lightColor, perfect: false },
+    { color: lightColor, perfect: false, lights: 5 },
   );
   assert.equal(draw.perfectChances[1], 2 / 6);
   assert.deepEqual(
     draw.piece([], () => 0.99),
-    { color: clayColor, perfect: false },
+    { color: clayColor, perfect: false, lights: 0 },
   );
   for (let i = 0; i < 20; i++) draw.recordMatch([1]);
   assert.equal(draw.perfectChances[1], 1);
@@ -110,7 +108,7 @@ test("Perfect chances advance once per matched family and reset independently on
   const certain = [0, 0.2, 0.999];
   assert.deepEqual(
     draw.piece([], () => certain.shift()!),
-    { color: 1, perfect: true },
+    { color: 1, perfect: true, lights: 7 },
   );
   draw.recordMatch([2]);
   draw.reset();
@@ -119,7 +117,6 @@ test("Perfect chances advance once per matched family and reset independently on
 });
 
 test("base Perfect draws are one fifth as common as ordinary draws of the same colour", async () => {
-  const { ColorDraw } = await import("./color-selection");
   let perfects = 0;
   for (let ticket = 0; ticket < 600; ticket++) {
     const values = [0, 0.6, (ticket + 0.5) / 600];
@@ -128,4 +125,23 @@ test("base Perfect draws are one fifth as common as ordinary draws of the same c
     perfects += Number(piece.perfect);
   }
   assert.equal(perfects, 100);
+});
+
+test("ordinary pieces keep their own lights across matches and Perfect resets", () => {
+  const draw = new ColorDraw();
+  const ordinary = () => {
+    const tickets = [0, 0, 0, 0.99];
+    return draw.piece([0], () => tickets.shift()!);
+  };
+  const pieces = [ordinary()];
+  for (let i = 0; i < 5; i++) {
+    draw.recordMatch([0]);
+    pieces.push(ordinary());
+  }
+  assert.deepEqual(
+    pieces.map((p) => p.lights),
+    [1, 2, 3, 4, 5, 7],
+  );
+  assert.equal(ordinary().lights, 1);
+  assert.equal(pieces[4].lights, 5);
 });
